@@ -107,5 +107,61 @@ class SensitivityControlTests(unittest.TestCase):
         self.assertEqual(dialog.result, "m/s²")
 
 
+class DataTypeDialogTests(unittest.TestCase):
+    def setUp(self):
+        self.previous_type = DataTypeDialog._last_data_type
+        self.previous_unit = DataTypeDialog._last_unit
+        DataTypeDialog._last_data_type = None
+        DataTypeDialog._last_unit = None
+        self.interpreter = tk.Tcl()
+
+    def tearDown(self):
+        DataTypeDialog._last_data_type = self.previous_type
+        DataTypeDialog._last_unit = self.previous_unit
+
+    def _init_dialog_without_window(self):
+        dialog = DataTypeDialog.__new__(DataTypeDialog)
+        real_string_var = tk.StringVar
+        with (
+            patch("ground_motion_analyzer.views.Dialog.__init__"),
+            patch(
+                "ground_motion_analyzer.views.tk.StringVar",
+                side_effect=lambda master=None, value="": real_string_var(
+                    master=self.interpreter, value=value
+                ),
+            ),
+        ):
+            DataTypeDialog.__init__(dialog, None, "Data units")
+        return dialog
+
+    def test_defaults_to_unknown_and_remembers_confirmed_selection_in_session(self):
+        first = self._init_dialog_without_window()
+        self.assertEqual(first.data_type.get(), "Unknown / raw counts")
+        self.assertEqual(first.unit.get(), "unknown")
+
+        first.data_type.set("Acceleration")
+        first.unit.set("g")
+        first.apply()
+        self.assertEqual(first.result, "g")
+
+        second = self._init_dialog_without_window()
+        self.assertEqual(second.data_type.get(), "Acceleration")
+        self.assertEqual(second.unit.get(), "g")
+
+        # Canceling without apply() preserves the previously confirmed selection.
+        second.data_type.set("Velocity")
+        second.unit.set("cm/s")
+
+        third = self._init_dialog_without_window()
+        self.assertEqual(third.data_type.get(), "Acceleration")
+        self.assertEqual(third.unit.get(), "g")
+
+        unit_only = SimpleNamespace(unit=Mock(get=Mock(return_value="m/s²")))
+        DataTypeDialog.apply(unit_only)
+        self.assertEqual(unit_only.result, "m/s²")
+        self.assertEqual(DataTypeDialog._last_data_type, "Acceleration")
+        self.assertEqual(DataTypeDialog._last_unit, "g")
+
+
 if __name__ == "__main__":
     unittest.main()
