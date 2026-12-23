@@ -1,8 +1,13 @@
 import unittest
 
 import numpy as np
+from scipy.signal import welch
 
-from ground_motion_analyzer.models import create_fourier_data, preprocess_signal
+from ground_motion_analyzer.models import (
+    create_fourier_data,
+    create_psd_data,
+    preprocess_signal,
+)
 
 
 class PreprocessSignalTests(unittest.TestCase):
@@ -107,6 +112,45 @@ class CreateFourierDataTests(unittest.TestCase):
                 time_increment=0.1,
                 component_names=["Only one"],
             )
+
+
+class CreatePsdDataTests(unittest.TestCase):
+    def test_computes_welch_psd_for_one_and_three_components(self):
+        values = np.random.default_rng(42).normal(size=(512, 3))
+        result = create_psd_data(
+            values, time_increment=0.01, component_names=["X", "Y", "Z"]
+        )
+        expected_freq, expected_psd = welch(values, fs=100.0, nperseg=256, axis=0)
+
+        self.assertEqual(
+            result.columns.tolist(),
+            ["Frequency (Hz)", "X PSD", "Y PSD", "Z PSD"],
+        )
+        np.testing.assert_allclose(result["Frequency (Hz)"], expected_freq)
+        np.testing.assert_allclose(result.iloc[:, 1:], expected_psd, atol=1e-14)
+
+    def test_short_signal_clamps_segment_length_without_warning(self):
+        values = np.array([1.0, -1.0, 2.0, -2.0, 1.5, -1.5])
+        result = create_psd_data(
+            values, time_increment=0.125, component_names=["Vertical"]
+        )
+        expected_freq, expected_psd = welch(
+            values[:, np.newaxis], fs=8.0, nperseg=len(values), axis=0
+        )
+
+        self.assertEqual(result.columns.tolist(), ["Frequency (Hz)", "Vertical PSD"])
+        np.testing.assert_allclose(result["Frequency (Hz)"], expected_freq)
+        np.testing.assert_allclose(result.iloc[:, 1:].to_numpy(), expected_psd)
+
+    def test_invalid_nperseg_raises_value_error(self):
+        for nperseg in (True, 1, 2.5):
+            with self.subTest(nperseg=nperseg), self.assertRaises(ValueError):
+                create_psd_data(
+                    np.ones(16),
+                    time_increment=0.01,
+                    component_names=["X"],
+                    nperseg=nperseg,
+                )
 
 
 if __name__ == "__main__":

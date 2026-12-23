@@ -2,6 +2,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter.simpledialog import Dialog
+from typing import ClassVar
 
 from loguru import logger
 
@@ -153,6 +154,9 @@ class MainView(tk.Frame):
 
 
 class DataTypeDialog(Dialog):
+    _last_data_type: ClassVar[str | None] = None
+    _last_unit: ClassVar[str | None] = None
+
     def __init__(self, parent, title):
         self.data_types = {
             "Unknown / raw counts": ["unknown", "counts"],
@@ -160,8 +164,18 @@ class DataTypeDialog(Dialog):
             "Velocity": ["m/s", "cm/s"],
             "Displacement": ["m", "cm"],
         }
-        self.data_type = tk.StringVar(master=parent, value=next(iter(self.data_types)))
-        self.unit = tk.StringVar(master=parent, value="unknown")
+        default_type = next(iter(self.data_types))
+        if (
+            DataTypeDialog._last_data_type in self.data_types
+            and DataTypeDialog._last_unit
+            in self.data_types[DataTypeDialog._last_data_type]
+        ):
+            default_type = DataTypeDialog._last_data_type
+            default_unit = DataTypeDialog._last_unit
+        else:
+            default_unit = self.data_types[default_type][0]
+        self.data_type = tk.StringVar(master=parent, value=default_type)
+        self.unit = tk.StringVar(master=parent, value=default_unit)
         super().__init__(parent, title=title)
 
     def body(self, frame):
@@ -190,7 +204,12 @@ class DataTypeDialog(Dialog):
         self.unit.set(units[0])
 
     def apply(self):
-        self.result = self.unit.get()
+        unit = self.unit.get()
+        data_type_var = getattr(self, "data_type", None)
+        if data_type_var is not None:
+            DataTypeDialog._last_data_type = data_type_var.get()
+            DataTypeDialog._last_unit = unit
+        self.result = unit
 
 
 class ControlPanel(tk.Frame):
