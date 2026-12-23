@@ -1,6 +1,6 @@
 [project]
 name = "seisnep"
-version = "0.2.0"
+version = "0.2.1"
 description = "Seismic Signal Processing and Analaysis, Nepal (SEISNEP): a GUI for seismic signals and Fourier analysis."
 readme = "README.md"
 requires-python = ">=3.12"
