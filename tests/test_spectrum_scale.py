@@ -646,6 +646,100 @@ class SpectrumScaleTests(unittest.TestCase):
             self.assertEqual(holder.toolbar.mock_calls, [])
             self.assertEqual(holder._task.mock_calls, [])
 
+    def test_psd_interchanges_with_fft_scales_using_welch_without_recomputing(self):
+        from scipy.signal import welch
+
+        samples = np.arange(512, dtype=float)
+        for component_count in (1, 3):
+            with self.subTest(components=component_count):
+                names = ["North", "East", "Vertical"][:component_count]
+                raw = np.column_stack(
+                    [
+                        np.sin(2 * np.pi * (index + 3) * samples * 0.01)
+                        + 0.1 * np.cos(2 * np.pi * 17 * samples * 0.01)
+                        for index in range(component_count)
+                    ]
+                )
+                figure, canvas, spectrum, time_series = self.prepare(
+                    pd.DataFrame(raw, columns=names),
+                    time_increment=0.01,
+                    data_unit="m/s²",
+                )
+                expected_freq, expected_psd = welch(raw, fs=100.0, nperseg=256, axis=0)
+                spectrum_axes = figure.axes[1::2]
+                fft_data = [
+                    (axis.lines[0].get_xdata().copy(), axis.lines[0].get_ydata().copy())
+                    for axis in spectrum_axes
+                ]
+
+                with (
+                    patch.object(
+                        PlotArea,
+                        "_prepare_plot",
+                        side_effect=AssertionError("Rebuilt plot"),
+                    ),
+                    patch(
+                        "scipy.signal.welch",
+                        side_effect=AssertionError("Recomputed Welch PSD"),
+                    ),
+                    patch(
+                        "numpy.fft.rfft",
+                        side_effect=AssertionError("Recomputed FFT"),
+                    ),
+                ):
+                    for scale in ("psd", "loglog", "psd", "linear", "psd", "log"):
+                        PlotArea._set_spectrum_scale(figure, scale)
+                        canvas.draw()
+                        for index, (axis, name) in enumerate(zip(spectrum_axes, names)):
+                            if scale == "psd":
+                                self.assert_linear_frequencies(axis)
+                                self.assertEqual(axis.get_yscale(), "log")
+                                self.assert_positive_magnitude_limits(axis)
+                                self.assert_nonpositive_magnitudes_masked(axis)
+                                np.testing.assert_allclose(
+                                    axis.lines[0].get_xdata(), expected_freq
+                                )
+                                np.testing.assert_allclose(
+                                    axis.lines[0].get_ydata(), expected_psd[:, index]
+                                )
+                                expected_title = (
+                                    "Power Spectral Density"
+                                    if component_count == 1
+                                    else f"{name}: Power Spectral Density"
+                                )
+                                self.assertEqual(axis.get_title(), expected_title)
+                                self.assertEqual(axis.get_ylabel(), "PSD ((m/s²)²/Hz)")
+                                self.assertTrue(
+                                    all(
+                                        not fill.get_visible()
+                                        for fill in axis.collections
+                                    )
+                                )
+                            else:
+                                np.testing.assert_array_equal(
+                                    axis.lines[0].get_xdata(), fft_data[index][0]
+                                )
+                                np.testing.assert_array_equal(
+                                    axis.lines[0].get_ydata(), fft_data[index][1]
+                                )
+                                expected_title = (
+                                    "Fourier Spectrum"
+                                    if component_count == 1
+                                    else f"{name}: Fourier Spectrum"
+                                )
+                                self.assertEqual(axis.get_title(), expected_title)
+                                self.assertEqual(axis.get_ylabel(), "Amplitude (m/s²)")
+
+                # Cached PSD accessor is independent and preserves original spectrum.
+                holder = SimpleNamespace(_psd_data=figure._psd_data)
+                exported_psd = PlotArea.get_psd_data(holder)
+                np.testing.assert_allclose(exported_psd.iloc[:, 0], expected_freq)
+                np.testing.assert_allclose(exported_psd.iloc[:, 1:], expected_psd)
+                exported_psd.iloc[0, 1] = -999.0
+                self.assertNotEqual(figure._psd_data.iloc[0, 1], -999.0)
+                self.assertEqual(len(spectrum), 512 // 2 + 1)
+                self.assertEqual(len(time_series), 512)
+
 
 if __name__ == "__main__":
     unittest.main()
