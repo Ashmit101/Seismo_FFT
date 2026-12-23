@@ -417,6 +417,7 @@ class PlotArea(tk.Frame):
     def __init__(self, parent, *args, **kwargs):
         super().__init__(parent, *args, **kwargs)
         self._fourier_data = None
+        self._psd_data = None
         self._time_series_data = None
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
@@ -429,6 +430,7 @@ class PlotArea(tk.Frame):
             ("Linear", "linear"),
             ("Log–log", "loglog"),
             ("Y log / X linear", "log"),
+            ("Power Spectral Density", "psd"),
         ):
             ttk.Radiobutton(
                 scale_controls,
@@ -480,6 +482,7 @@ class PlotArea(tk.Frame):
         self.toolbar.config(bg=Palette.PANEL)
         self.toolbar.update()
         self._fourier_data = fourier_data
+        self._psd_data = getattr(figure, "_psd_data", None)
         self._time_series_data = time_series_data
         self.canvas.draw_idle()
         self.loading.grid_remove()
@@ -498,14 +501,38 @@ class PlotArea(tk.Frame):
 
     @staticmethod
     def _set_spectrum_scale(figure, scale):
-        """Set spectrum axes to linear, log–log, or log magnitude only."""
+        """Set spectrum axes to linear, log–log, Y-log, or Welch PSD."""
         import numpy as np
 
-        if scale not in {"linear", "loglog", "log"}:
-            raise ValueError("Spectrum scale must be 'linear', 'loglog', or 'log'.")
+        if scale not in {"linear", "loglog", "log", "psd"}:
+            raise ValueError(
+                "Spectrum scale must be 'linear', 'loglog', 'log' or 'psd'."
+            )
         spectrum_axes = figure.axes[1::2]
         # Shared x axes change together; capture the previous mode before the loop.
         reset_linear_x = any(axis.get_xscale() != "linear" for axis in spectrum_axes)
+        target_mode = "psd" if scale == "psd" else "fft"
+        mode_changed_axes = set()
+
+        for axis in spectrum_axes:
+            modes = getattr(axis, "_spectrum_modes", None)
+            if modes is not None and modes["active"] != target_mode:
+                target = modes[target_mode]
+                if axis.lines:
+                    current_x, current_y = axis.lines[0].get_data()
+                    modes[modes["active"]]["x"] = current_x
+                    modes[modes["active"]]["y"] = current_y
+                    axis.lines[0].set_data(target["x"], target["y"])
+                axis.title.set_text(target["title"])
+                axis.yaxis.label.set_text(target["ylabel"])
+                modes["active"] = target_mode
+                mode_changed_axes.add(axis)
+            # The zero-baseline fill cannot be shown on a logarithmic y-axis.
+            for collection in axis.collections:
+                collection.set_visible(scale == "linear")
+            if axis in mode_changed_axes:
+                axis.relim()
+
         if scale == "loglog":
             # Reduced display points may differ by component. Use their union so
             # a shared frequency axis does not clip another component's spectrum.
@@ -530,9 +557,8 @@ class PlotArea(tk.Frame):
                 if reset_linear_x:
                     # Include DC again on return from a logarithmic frequency axis.
                     axis.autoscale(enable=True, axis="x")
-            # The zero-baseline fill cannot be shown on a logarithmic y-axis.
-            for collection in axis.collections:
-                collection.set_visible(scale == "linear")
+                elif axis in mode_changed_axes and axis.get_autoscalex_on():
+                    axis.autoscale_view(scalex=True, scaley=False)
             # Masked zero bins break lines; mark isolated positive bins (e.g. DC).
             axis.lines[0].set_marker("None" if scale == "linear" else ".")
             axis.lines[0].set_markersize(3)
@@ -581,6 +607,7 @@ class PlotArea(tk.Frame):
 
     def _plot_failed(self, error):
         self._fourier_data = None
+        self._psd_data = None
         self._time_series_data = None
         self.loading.grid_remove()
         messagebox.showerror("Plot failed", str(error), parent=self)
@@ -589,6 +616,7 @@ class PlotArea(tk.Frame):
         """Drop old plot work."""
         self._task.invalidate()
         self._fourier_data = None
+        self._psd_data = None
         self._time_series_data = None
         self._on_ready = None
         self.loading.grid_remove()
@@ -596,6 +624,7 @@ class PlotArea(tk.Frame):
     def plot(self, motion_data, *, on_ready=None, **kwargs):
         """Queue a plot."""
         self._fourier_data = None
+        self._psd_data = None
         self._time_series_data = None
         self._on_ready = on_ready
         self.loading.configure(text="Loading...")
@@ -621,7 +650,7 @@ class PlotArea(tk.Frame):
         from matplotlib.figure import Figure
 
         from .filtering import filter_signal
-        from .models import create_fourier_data, preprocess_signal
+        from .models import create_fourier_data, create_psd_data, preprocess_signal
 
         if isinstance(motion_data, pd.DataFrame):
             component_data = motion_data.apply(pd.to_numeric, errors="coerce")
@@ -695,12 +724,19 @@ class PlotArea(tk.Frame):
 
         colours = (Palette.ACCENT2, Palette.ACCENT, Palette.SUCCESS)
         amplitude_label = f"Amplitude ({data_unit})" if data_unit else "Amplitude"
+        psd_label = f"PSD (({data_unit})²/Hz)" if data_unit else "PSD (Amplitude²/Hz)"
         fourier_data = create_fourier_data(
             values,
             time_increment=time_increment,
             component_names=component_data.columns,
         )
         frequencies = fourier_data.iloc[:, 0].to_numpy()
+        psd_data = create_psd_data(
+            values,
+            time_increment=time_increment,
+            component_names=component_data.columns,
+        )
+        psd_frequencies = psd_data.iloc[:, 0].to_numpy()
 
         for index, component_name in enumerate(component_data.columns):
             signal = values[:, index]
@@ -720,6 +756,10 @@ class PlotArea(tk.Frame):
 
             fft_values = fourier_data.iloc[:, index + 1].to_numpy()
             display_freq, display_fft = PlotArea._display_data(frequencies, fft_values)
+            psd_values = psd_data.iloc[:, index + 1].to_numpy()
+            display_psd_freq, display_psd = PlotArea._display_data(
+                psd_frequencies, psd_values
+            )
             fourier_axis.plot(display_freq, display_fft, color=colour, linewidth=0.9)
             fourier_axis.fill_between(
                 display_freq, display_fft, alpha=0.16, color=colour, rasterized=True
@@ -729,9 +769,11 @@ class PlotArea(tk.Frame):
             if component_count == 1:
                 time_title = "Time History"
                 fourier_title = "Fourier Spectrum"
+                psd_title = "Power Spectral Density"
             else:
                 time_title = f"{component_name}: Time History"
                 fourier_title = f"{component_name}: Fourier Spectrum"
+                psd_title = f"{component_name}: Power Spectral Density"
 
             PlotArea._style_axis(time_axis, time_title, "Time (s)", amplitude_label)
             PlotArea._style_axis(
@@ -740,6 +782,21 @@ class PlotArea(tk.Frame):
                 "Frequency (Hz)",
                 amplitude_label,
             )
+            fourier_axis._spectrum_modes = {
+                "active": "fft",
+                "fft": {
+                    "x": display_freq,
+                    "y": display_fft,
+                    "title": fourier_title,
+                    "ylabel": amplitude_label,
+                },
+                "psd": {
+                    "x": display_psd_freq,
+                    "y": display_psd,
+                    "title": psd_title,
+                    "ylabel": psd_label,
+                },
+            }
 
             if component_count == 3 and index < component_count - 1:
                 time_axis.set_xlabel("")
@@ -748,6 +805,7 @@ class PlotArea(tk.Frame):
         # Export the full processed samples, not the reduced display envelope.
         time_series_data = pd.DataFrame(values, columns=component_data.columns)
         time_series_data.insert(0, "Time (s)", time_values, allow_duplicates=True)
+        figure._psd_data = psd_data
         return figure, fourier_data, time_series_data
 
     @staticmethod
@@ -788,6 +846,12 @@ class PlotArea(tk.Frame):
         if self._fourier_data is None:
             return None
         return self._fourier_data.copy()
+
+    def get_psd_data(self):
+        """Return a copy of the Welch PSD currently computed, if available."""
+        if self._psd_data is None:
+            return None
+        return self._psd_data.copy()
 
     def get_time_series_data(self):
         """Return a copy of the full processed time series currently displayed."""
