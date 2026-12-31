@@ -126,3 +126,32 @@ def create_psd_data(
     for index, component_name in enumerate(component_names):
         columns[f"{component_name} PSD"] = psd[:, index]
     return pd.DataFrame(columns)
+
+
+def create_power_spectrum_data(
+    values: np.ndarray,
+    *,
+    time_increment: float,
+    component_names: Sequence[object],
+    max_samples: int | None = None,
+) -> pd.DataFrame:
+    """Return one-sided power spectrum as squared FFT magnitudes."""
+    signal_values, time_increment = _validate_spectral_inputs(
+        values,
+        time_increment=time_increment,
+        component_names=component_names,
+        analysis_name="power spectrum",
+    )
+    fourier_data = create_fourier_data(
+        signal_values,
+        time_increment=time_increment,
+        component_names=component_names,
+        max_samples=max_samples,
+    )
+
+    columns = {"Frequency (Hz)": fourier_data["Frequency (Hz)"].to_numpy()}
+    for index, component_name in enumerate(component_names):
+        columns[f"{component_name} Power Spectrum"] = (
+            fourier_data.iloc[:, index + 1].to_numpy() ** 2
+        )
+    return pd.DataFrame(columns)

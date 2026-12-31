@@ -418,6 +418,7 @@ class PlotArea(tk.Frame):
         super().__init__(parent, *args, **kwargs)
         self._fourier_data = None
         self._psd_data = None
+        self._power_spectrum_data = None
         self._time_series_data = None
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
@@ -431,6 +432,7 @@ class PlotArea(tk.Frame):
             ("Log–log", "loglog"),
             ("Y log / X linear", "log"),
             ("Power Spectral Density", "psd"),
+            ("Power Spectrum", "power_spectrum"),
         ):
             ttk.Radiobutton(
                 scale_controls,
@@ -483,6 +485,7 @@ class PlotArea(tk.Frame):
         self.toolbar.update()
         self._fourier_data = fourier_data
         self._psd_data = getattr(figure, "_psd_data", None)
+        self._power_spectrum_data = getattr(figure, "_power_spectrum_data", None)
         self._time_series_data = time_series_data
         self.canvas.draw_idle()
         self.loading.grid_remove()
@@ -501,17 +504,18 @@ class PlotArea(tk.Frame):
 
     @staticmethod
     def _set_spectrum_scale(figure, scale):
-        """Set spectrum axes to linear, log–log, Y-log, or Welch PSD."""
+        """Set spectrum axes to linear, log–log, Y-log, Welch PSD, or power spectrum."""
         import numpy as np
 
-        if scale not in {"linear", "loglog", "log", "psd"}:
+        if scale not in {"linear", "loglog", "log", "psd", "power_spectrum"}:
             raise ValueError(
-                "Spectrum scale must be 'linear', 'loglog', 'log' or 'psd'."
+                "Spectrum scale must be 'linear', 'loglog', 'log', 'psd', "
+                "or 'power_spectrum'."
             )
         spectrum_axes = figure.axes[1::2]
         # Shared x axes change together; capture the previous mode before the loop.
         reset_linear_x = any(axis.get_xscale() != "linear" for axis in spectrum_axes)
-        target_mode = "psd" if scale == "psd" else "fft"
+        target_mode = scale if scale in {"psd", "power_spectrum"} else "fft"
         mode_changed_axes = set()
 
         for axis in spectrum_axes:
@@ -608,6 +612,7 @@ class PlotArea(tk.Frame):
     def _plot_failed(self, error):
         self._fourier_data = None
         self._psd_data = None
+        self._power_spectrum_data = None
         self._time_series_data = None
         self.loading.grid_remove()
         messagebox.showerror("Plot failed", str(error), parent=self)
@@ -617,6 +622,7 @@ class PlotArea(tk.Frame):
         self._task.invalidate()
         self._fourier_data = None
         self._psd_data = None
+        self._power_spectrum_data = None
         self._time_series_data = None
         self._on_ready = None
         self.loading.grid_remove()
@@ -625,6 +631,7 @@ class PlotArea(tk.Frame):
         """Queue a plot."""
         self._fourier_data = None
         self._psd_data = None
+        self._power_spectrum_data = None
         self._time_series_data = None
         self._on_ready = on_ready
         self.loading.configure(text="Loading...")
@@ -650,7 +657,12 @@ class PlotArea(tk.Frame):
         from matplotlib.figure import Figure
 
         from .filtering import filter_signal
-        from .models import create_fourier_data, create_psd_data, preprocess_signal
+        from .models import (
+            create_fourier_data,
+            create_power_spectrum_data,
+            create_psd_data,
+            preprocess_signal,
+        )
 
         if isinstance(motion_data, pd.DataFrame):
             component_data = motion_data.apply(pd.to_numeric, errors="coerce")
@@ -725,6 +737,9 @@ class PlotArea(tk.Frame):
         colours = (Palette.ACCENT2, Palette.ACCENT, Palette.SUCCESS)
         amplitude_label = f"Amplitude ({data_unit})" if data_unit else "Amplitude"
         psd_label = f"PSD (({data_unit})²/Hz)" if data_unit else "PSD (Amplitude²/Hz)"
+        power_spectrum_label = (
+            f"Power (({data_unit})²)" if data_unit else "Power (Amplitude²)"
+        )
         fourier_data = create_fourier_data(
             values,
             time_increment=time_increment,
@@ -737,6 +752,12 @@ class PlotArea(tk.Frame):
             component_names=component_data.columns,
         )
         psd_frequencies = psd_data.iloc[:, 0].to_numpy()
+        power_spectrum_data = create_power_spectrum_data(
+            values,
+            time_increment=time_increment,
+            component_names=component_data.columns,
+        )
+        power_spectrum_frequencies = power_spectrum_data.iloc[:, 0].to_numpy()
 
         for index, component_name in enumerate(component_data.columns):
             signal = values[:, index]
@@ -760,6 +781,10 @@ class PlotArea(tk.Frame):
             display_psd_freq, display_psd = PlotArea._display_data(
                 psd_frequencies, psd_values
             )
+            power_spectrum_values = power_spectrum_data.iloc[:, index + 1].to_numpy()
+            display_power_freq, display_power = PlotArea._display_data(
+                power_spectrum_frequencies, power_spectrum_values
+            )
             fourier_axis.plot(display_freq, display_fft, color=colour, linewidth=0.9)
             fourier_axis.fill_between(
                 display_freq, display_fft, alpha=0.16, color=colour, rasterized=True
@@ -770,10 +795,12 @@ class PlotArea(tk.Frame):
                 time_title = "Time History"
                 fourier_title = "Fourier Spectrum"
                 psd_title = "Power Spectral Density"
+                power_spectrum_title = "Power Spectrum"
             else:
                 time_title = f"{component_name}: Time History"
                 fourier_title = f"{component_name}: Fourier Spectrum"
                 psd_title = f"{component_name}: Power Spectral Density"
+                power_spectrum_title = f"{component_name}: Power Spectrum"
 
             PlotArea._style_axis(time_axis, time_title, "Time (s)", amplitude_label)
             PlotArea._style_axis(
@@ -796,6 +823,12 @@ class PlotArea(tk.Frame):
                     "title": psd_title,
                     "ylabel": psd_label,
                 },
+                "power_spectrum": {
+                    "x": display_power_freq,
+                    "y": display_power,
+                    "title": power_spectrum_title,
+                    "ylabel": power_spectrum_label,
+                },
             }
 
             if component_count == 3 and index < component_count - 1:
@@ -806,6 +839,7 @@ class PlotArea(tk.Frame):
         time_series_data = pd.DataFrame(values, columns=component_data.columns)
         time_series_data.insert(0, "Time (s)", time_values, allow_duplicates=True)
         figure._psd_data = psd_data
+        figure._power_spectrum_data = power_spectrum_data
         return figure, fourier_data, time_series_data
 
     @staticmethod
@@ -852,6 +886,12 @@ class PlotArea(tk.Frame):
         if self._psd_data is None:
             return None
         return self._psd_data.copy()
+
+    def get_power_spectrum_data(self):
+        """Return a copy of the power spectrum currently computed, if available."""
+        if self._power_spectrum_data is None:
+            return None
+        return self._power_spectrum_data.copy()
 
     def get_time_series_data(self):
         """Return a copy of the full processed time series currently displayed."""

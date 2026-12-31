@@ -5,6 +5,7 @@ from scipy.signal import welch
 
 from ground_motion_analyzer.models import (
     create_fourier_data,
+    create_power_spectrum_data,
     create_psd_data,
     preprocess_signal,
 )
@@ -151,6 +152,63 @@ class CreatePsdDataTests(unittest.TestCase):
                     component_names=["X"],
                     nperseg=nperseg,
                 )
+
+
+class CreatePowerSpectrumDataTests(unittest.TestCase):
+    def test_computes_squared_fft_magnitude_for_one_and_three_components(self):
+        for component_count in (1, 3):
+            with self.subTest(components=component_count):
+                names = ["X", "Y", "Z"][:component_count]
+                values = np.random.default_rng(42).normal(size=(512, component_count))
+                result = create_power_spectrum_data(
+                    values, time_increment=0.01, component_names=names
+                )
+                fft_scaled = np.fft.rfft(values, axis=0) / len(values)
+                expected_freq = np.fft.rfftfreq(len(values), d=0.01)
+                expected_power = np.abs(fft_scaled**2)
+
+                self.assertEqual(
+                    result.columns.tolist(),
+                    ["Frequency (Hz)"] + [f"{name} Power Spectrum" for name in names],
+                )
+                np.testing.assert_allclose(result["Frequency (Hz)"], expected_freq)
+                np.testing.assert_allclose(
+                    result.iloc[:, 1:], expected_power, atol=1e-14
+                )
+
+    def test_matches_squared_fourier_data_magnitudes(self):
+        values = np.array([1.0, -2.0, 3.0, -4.0, 2.5, -1.5, 0.5])
+        fourier = create_fourier_data(
+            values, time_increment=0.125, component_names=["Vertical"]
+        )
+        power = create_power_spectrum_data(
+            values, time_increment=0.125, component_names=["Vertical"]
+        )
+
+        self.assertEqual(
+            power.columns.tolist(), ["Frequency (Hz)", "Vertical Power Spectrum"]
+        )
+        np.testing.assert_array_equal(
+            power["Frequency (Hz)"], fourier["Frequency (Hz)"]
+        )
+        np.testing.assert_allclose(
+            power["Vertical Power Spectrum"],
+            fourier["Vertical FFT Magnitude"] ** 2,
+        )
+
+    def test_invalid_inputs_raise_value_error(self):
+        with self.assertRaisesRegex(ValueError, "power spectrum"):
+            create_power_spectrum_data(
+                np.ones(1), time_increment=0.01, component_names=["X"]
+            )
+        with self.assertRaisesRegex(ValueError, "must have a name"):
+            create_power_spectrum_data(
+                np.ones((4, 2)), time_increment=0.1, component_names=["Only one"]
+            )
+        with self.assertRaisesRegex(ValueError, "positive finite"):
+            create_power_spectrum_data(
+                np.ones(8), time_increment=0.0, component_names=["X"]
+            )
 
 
 if __name__ == "__main__":
