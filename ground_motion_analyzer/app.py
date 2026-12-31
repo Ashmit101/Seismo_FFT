@@ -1,7 +1,7 @@
 import os
 import tkinter as tk
 
-from ground_motion_analyzer.constants import Events
+from ground_motion_analyzer.constants import Events, get_palette
 
 from .menu import MainMenu
 from .runtime import configure_matplotlib_cache
@@ -14,6 +14,8 @@ class Application(tk.Tk):
         configure_matplotlib_cache()
         super().__init__(*args, **kwargs)
 
+        self._palette = get_palette(self)
+        self.configure(bg=self._palette.BG)
         self._configure_window()
         self._configure_scaling()
         self.grid_columnconfigure(0, weight=1)

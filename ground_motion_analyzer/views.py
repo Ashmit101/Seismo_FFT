@@ -8,13 +8,15 @@ from loguru import logger
 
 from . import widgets as w
 from .background import BackgroundTask
-from .constants import ColumnMode, Events, Palette
+from .constants import ColumnMode, Events, get_palette
 
 
 class MainView(tk.Frame):
     """Main view of the application"""
 
     def __init__(self, parent, *args, **kwargs):
+        palette = get_palette(parent)
+        kwargs.setdefault("bg", palette.BG)
         super().__init__(parent, *args, **kwargs)
 
         self.grid_columnconfigure(0, weight=0)
@@ -35,7 +37,7 @@ class MainView(tk.Frame):
             pady=(0, 12),
         )
         self.control_panel = ControlPanel(
-            self, bg=Palette.BG, on_load_start=self._loading_file
+            self, bg=palette.BG, on_load_start=self._loading_file
         )
         self.control_panel.grid(row=1, column=0, sticky=(tk.N + tk.S + tk.W))
         self.control_panel.bind(Events.VARIABLES_UPDATED, self._plot)

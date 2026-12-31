@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, ClassVar
 from loguru import logger
 
 from .background import BackgroundTask
-from .constants import ColumnMode, Events, Palette
+from .constants import ColumnMode, Events, Palette, get_palette
 from .regularize import regularize_time_series
 
 if TYPE_CHECKING:
@@ -19,37 +19,31 @@ class Header(tk.Frame):
     """Header displaying the name of project."""
 
     def __init__(self, parent, title, developer, download_command=None):
-        super().__init__(parent, bg=Palette.BG, pady=10)
+        palette = get_palette(parent)
+        super().__init__(parent, bg=palette.BG, pady=10)
         self.grid_columnconfigure(0, weight=1)
 
         tk.Label(
             self,
             text=title,
-            bg=Palette.BG,
-            fg=Palette.ACCENT2,
+            bg=palette.BG,
+            fg=palette.ACCENT2,
             font=("Consolas", 32, "bold"),
         ).grid(row=0, column=0)
 
         tk.Label(
             self,
             text=developer,
-            bg=Palette.BG,
-            fg=Palette.SUBTEXT,
+            bg=palette.BG,
+            fg=palette.SUBTEXT,
             font=("Consolas", 18, "bold"),
         ).grid(row=1, column=0, sticky=tk.E, padx=16)
 
-        self.download_button = tk.Button(
+        self.download_button = ttk.Button(
             self,
             text="Download FFT Data",
             command=download_command,
             state=tk.DISABLED,
-            bg=Palette.BTN_BG,
-            fg=Palette.TEXT,
-            activebackground=Palette.BTN_HOV,
-            activeforeground=Palette.BG,
-            relief=tk.FLAT,
-            padx=12,
-            pady=7,
             cursor="hand2",
         )
         self.download_button.place(relx=1.0, x=-16, y=4, anchor=tk.NE)
@@ -283,7 +277,7 @@ class FileSelector(tk.LabelFrame):
         self.data_unit = ""
         self.selected_file_name = tk.StringVar(value="No file selected")
 
-        tk.Button(
+        ttk.Button(
             self,
             text="Select File",
             command=self.load_file,
@@ -347,11 +341,15 @@ class Statistics(tk.LabelFrame):
 
     def __init__(self, parent, stats: dict, *args, **kwargs):
         super().__init__(parent, *args, text="Statistics", **kwargs)
+        palette = get_palette(parent)
 
         self.textbox = tk.Text(
             self,
-            bg=Palette.ENTRY_BG,
-            fg=Palette.SUBTEXT,
+            bg=palette.ENTRY_BG,
+            fg=palette.SUBTEXT,
+            insertbackground=palette.TEXT,
+            selectbackground=palette.BTN_HOV,
+            selectforeground=palette.TEXT,
             relief=tk.FLAT,
             width=30,
             height=7,
@@ -415,6 +413,8 @@ class PlotArea(tk.Frame):
     """The plots of the signal data"""
 
     def __init__(self, parent, *args, **kwargs):
+        self._palette = get_palette(parent)
+        kwargs.setdefault("bg", self._palette.BG)
         super().__init__(parent, *args, **kwargs)
         self._fourier_data = None
         self._psd_data = None
@@ -460,10 +460,11 @@ class PlotArea(tk.Frame):
         figure, fourier_data, time_series_data = result
         # Read the current choice at delivery, including changes made while loading.
         PlotArea._set_spectrum_scale(figure, self.spectrum_scale.get())
+        palette = getattr(self, "_palette", Palette)
         if self.canvas is None:
             self.canvas = FigureCanvasTkAgg(figure, master=self)
             self.canvas.get_tk_widget().grid(row=1, column=0, sticky="nsew")
-            self.toolbar_frame = tk.Frame(self, bg=Palette.PANEL)
+            self.toolbar_frame = tk.Frame(self, bg=palette.PANEL)
             self.toolbar_frame.grid(row=2, column=0, sticky="sew")
         else:
             if self.canvas.widgetlock.isowner(self.toolbar):
@@ -481,7 +482,7 @@ class PlotArea(tk.Frame):
         self.fig = figure
         self.ax_time, self.ax_fourier = figure.axes[:2]
         self.toolbar = NavigationToolbar2Tk(self.canvas, self.toolbar_frame)
-        self.toolbar.config(bg=Palette.PANEL)
+        PlotArea._style_toolbar(self.toolbar, palette)
         self.toolbar.update()
         self._fourier_data = fourier_data
         self._psd_data = getattr(figure, "_psd_data", None)
@@ -491,6 +492,13 @@ class PlotArea(tk.Frame):
         self.loading.grid_remove()
         if self._on_ready is not None:
             self._on_ready()
+
+    @staticmethod
+    def _style_toolbar(toolbar, palette):
+        toolbar.config(bg=palette.PANEL)
+        for child in toolbar.winfo_children():
+            if isinstance(child, tk.Label):
+                child.config(bg=palette.PANEL, fg=palette.TEXT)
 
     def _change_spectrum_scale(self):
         """Redraw only spectrum axes; keep processing, exports and time zoom intact."""
@@ -578,7 +586,7 @@ class PlotArea(tk.Frame):
                     transform=axis.transAxes,
                     ha="center",
                     va="center",
-                    color=Palette.SUBTEXT,
+                    color=getattr(figure, "_palette", Palette).SUBTEXT,
                     visible=False,
                     gid="empty-log-spectrum",
                 )
@@ -637,6 +645,9 @@ class PlotArea(tk.Frame):
         self.loading.configure(text="Loading...")
         self.loading.grid()
         self.loading.lift()
+        palette = getattr(self, "_palette", None)
+        if palette is not None and "palette" not in kwargs:
+            kwargs["palette"] = palette
         self._task.submit(self._prepare_plot, motion_data, **kwargs)
 
     @staticmethod
@@ -650,6 +661,7 @@ class PlotArea(tk.Frame):
         demean=True,
         detrend=False,
         sensitivity=0.0,
+        palette=Palette,
     ):
         """Build the plot and FFT."""
         import numpy as np
@@ -721,7 +733,8 @@ class PlotArea(tk.Frame):
         if component_count not in {1, 3}:
             raise ValueError("Plotting supports either one or three components.")
 
-        figure = Figure(figsize=(8, 6), dpi=100, facecolor=Palette.BG)
+        figure = Figure(figsize=(8, 6), dpi=100, facecolor=palette.BG)
+        figure._palette = palette
         figure.subplots_adjust(
             left=0.10, right=0.96, bottom=0.10, top=0.93, hspace=0.60, wspace=0.35
         )
@@ -734,7 +747,7 @@ class PlotArea(tk.Frame):
             time_axes = list(axes[:, 0])
             fourier_axes = list(axes[:, 1])
 
-        colours = (Palette.ACCENT2, Palette.ACCENT, Palette.SUCCESS)
+        colours = (palette.ACCENT2, palette.ACCENT, palette.SUCCESS)
         amplitude_label = f"Amplitude ({data_unit})" if data_unit else "Amplitude"
         psd_label = f"PSD (({data_unit})²/Hz)" if data_unit else "PSD (Amplitude²/Hz)"
         power_spectrum_label = (
@@ -772,7 +785,7 @@ class PlotArea(tk.Frame):
             time_axis.fill_between(
                 display_time, display_signal, alpha=0.12, color=colour, rasterized=True
             )
-            time_axis.axhline(0, color=Palette.BORDER, linewidth=0.7, linestyle="--")
+            time_axis.axhline(0, color=palette.BORDER, linewidth=0.7, linestyle="--")
             time_axis.margins(x=0)
 
             fft_values = fourier_data.iloc[:, index + 1].to_numpy()
@@ -802,12 +815,15 @@ class PlotArea(tk.Frame):
                 psd_title = f"{component_name}: Power Spectral Density"
                 power_spectrum_title = f"{component_name}: Power Spectrum"
 
-            PlotArea._style_axis(time_axis, time_title, "Time (s)", amplitude_label)
+            PlotArea._style_axis(
+                time_axis, time_title, "Time (s)", amplitude_label, palette=palette
+            )
             PlotArea._style_axis(
                 fourier_axis,
                 fourier_title,
                 "Frequency (Hz)",
                 amplitude_label,
+                palette=palette,
             )
             fourier_axis._spectrum_modes = {
                 "active": "fft",
@@ -900,27 +916,27 @@ class PlotArea(tk.Frame):
         return self._time_series_data.copy()
 
     @staticmethod
-    def _style_axis(axis: Axes, title: str, xlabel: str, ylabel: str):
-        axis.set_facecolor(Palette.PLOT_BG)
+    def _style_axis(axis: Axes, title: str, xlabel: str, ylabel: str, palette=Palette):
+        axis.set_facecolor(palette.PLOT_BG)
         for spine in axis.spines.values():
-            spine.set_edgecolor(Palette.BORDER)
-        axis.tick_params(colors=Palette.SUBTEXT, labelsize=8)
+            spine.set_edgecolor(palette.BORDER)
+        axis.tick_params(colors=palette.SUBTEXT, labelsize=8)
         axis.grid(
             True,
-            color=Palette.BORDER,
+            color=palette.BORDER,
             linewidth=0.5,
             linestyle="--",
             alpha=0.6,
         )
         axis.set_title(
             title,
-            color=Palette.TEXT,
+            color=palette.TEXT,
             fontsize=10,
             fontfamily="monospace",
             pad=8,
         )
-        axis.set_xlabel(xlabel, color=Palette.SUBTEXT, fontsize=8)
-        axis.set_ylabel(ylabel, color=Palette.SUBTEXT, fontsize=8)
+        axis.set_xlabel(xlabel, color=palette.SUBTEXT, fontsize=8)
+        axis.set_ylabel(ylabel, color=palette.SUBTEXT, fontsize=8)
         axis.tick_params(axis="both", which="major", labelsize=10)
 
 
