@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 class Header(tk.Frame):
     """Header displaying the name of project."""
 
-    def __init__(self, parent, title, developer, download_command=None):
+    def __init__(self, parent, title, developer=None, download_command=None):
         palette = get_palette(parent)
         super().__init__(parent, bg=palette.BG, pady=10)
         self.grid_columnconfigure(0, weight=1)
@@ -31,13 +31,14 @@ class Header(tk.Frame):
             font=("Consolas", 32, "bold"),
         ).grid(row=0, column=0)
 
-        tk.Label(
-            self,
-            text=developer,
-            bg=palette.BG,
-            fg=palette.SUBTEXT,
-            font=("Consolas", 18, "bold"),
-        ).grid(row=1, column=0, sticky=tk.E, padx=16)
+        if developer:
+            tk.Label(
+                self,
+                text=developer,
+                bg=palette.BG,
+                fg=palette.SUBTEXT,
+                font=("Consolas", 18, "bold"),
+            ).grid(row=1, column=0, sticky=tk.E, padx=16)
 
         self.download_button = None
         if download_command is not None:
@@ -463,75 +464,175 @@ class PlotArea(tk.Frame):
         self._psd_data = None
         self._power_spectrum_data = None
         self._time_series_data = None
+        self._side_by_side = None
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
+        self.grid_columnconfigure(1, weight=0)
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=0)
+
+        self.time_panel = tk.Frame(self, bg=self._palette.BG)
+        self.time_panel.grid_columnconfigure(0, weight=1)
+        self.time_panel.grid_rowconfigure(1, weight=1)
+
+        self.spectrum_panel = tk.Frame(self, bg=self._palette.BG)
+        self.spectrum_panel.grid_columnconfigure(0, weight=1)
+        self.spectrum_panel.grid_rowconfigure(1, weight=1)
 
         self.spectrum_scale = tk.StringVar(master=self, value="linear")
-        scale_controls = ttk.Frame(self)
-        scale_controls.grid(row=0, column=0, sticky="w", padx=8, pady=4)
-        ttk.Label(scale_controls, text="Spectrum scale:").pack(side=tk.LEFT)
+        self.scale_controls = ttk.Frame(self.spectrum_panel)
+        self.scale_controls.grid(row=0, column=0, sticky="w", padx=8, pady=4)
+        ttk.Label(self.scale_controls, text="Spectrum:").grid(
+            row=0, column=0, sticky="w", padx=(0, 6)
+        )
+        self._scale_buttons: list[ttk.Radiobutton] = []
         for label, value in (
             ("Linear", "linear"),
             ("Log–log", "loglog"),
             ("Y log / X linear", "log"),
-            ("Power Spectral Density", "psd"),
             ("Power Spectrum", "power_spectrum"),
+            ("Power Spectral Density", "psd"),
         ):
-            ttk.Radiobutton(
-                scale_controls,
+            button = ttk.Radiobutton(
+                self.scale_controls,
                 text=label,
                 variable=self.spectrum_scale,
                 value=value,
                 command=self._change_spectrum_scale,
-            ).pack(side=tk.LEFT, padx=6)
+            )
+            self._scale_buttons.append(button)
+        self._layout_scale_controls(side_by_side=False)
 
-        self.canvas = None
-        self.fig = None
-        self.toolbar = None
+        self.time_canvas = None
+        self.time_fig = None
+        self.time_toolbar = None
+        self.time_toolbar_frame = None
+        self.spectrum_canvas = None
+        self.spectrum_fig = None
+        self.spectrum_toolbar = None
+        self.spectrum_toolbar_frame = None
         self._on_ready = None
         self.loading = ttk.Label(self, text="Load a file to begin")
-        self.loading.grid(row=1, column=0)
+        self.loading.grid(row=0, column=0, columnspan=2, rowspan=2)
         self._task = BackgroundTask(self, self._show_plot, self._plot_failed)
 
-    def _show_plot(self, result):
-        """Show a finished plot."""
+    def _layout_scale_controls(self, *, side_by_side: bool):
+        for button in self._scale_buttons:
+            button.grid_forget()
+        if side_by_side:
+            for index, button in enumerate(self._scale_buttons[:3]):
+                button.grid(row=0, column=index + 1, sticky="w", padx=4)
+            self._scale_buttons[3].grid(row=1, column=1, sticky="w", padx=4)
+            self._scale_buttons[4].grid(
+                row=1, column=2, columnspan=2, sticky="w", padx=4
+            )
+        else:
+            for index, button in enumerate(self._scale_buttons):
+                button.grid(row=0, column=index + 1, sticky="w", padx=5)
+
+    def _layout_panels(self, *, side_by_side: bool):
+        if self._side_by_side == side_by_side:
+            return
+        self._side_by_side = side_by_side
+        self._layout_scale_controls(side_by_side=side_by_side)
+        if side_by_side:
+            self.grid_columnconfigure(0, weight=1)
+            self.grid_columnconfigure(1, weight=1)
+            self.grid_rowconfigure(0, weight=1)
+            self.grid_rowconfigure(1, weight=0)
+            self.time_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+            self.spectrum_panel.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+            self.scale_controls.update_idletasks()
+            self.time_panel.grid_rowconfigure(
+                0, minsize=self.scale_controls.winfo_reqheight() + 8
+            )
+        else:
+            self.grid_columnconfigure(0, weight=1)
+            self.grid_columnconfigure(1, weight=0)
+            self.grid_rowconfigure(0, weight=1)
+            self.grid_rowconfigure(1, weight=1)
+            self.time_panel.grid(row=0, column=0, sticky="nsew", padx=0)
+            self.spectrum_panel.grid(row=1, column=0, sticky="nsew", padx=0)
+            self.time_panel.grid_rowconfigure(0, minsize=0)
+
+    def _attach_figure(
+        self,
+        panel,
+        figure,
+        *,
+        canvas,
+        toolbar,
+        toolbar_frame,
+        old_figure,
+        palette,
+    ):
         from matplotlib.backends.backend_tkagg import (
             FigureCanvasTkAgg,
             NavigationToolbar2Tk,
         )
 
-        figure, fourier_data, time_series_data = result
-        # Read the current choice at delivery, including changes made while loading.
-        PlotArea._set_spectrum_scale(figure, self.spectrum_scale.get())
-        palette = getattr(self, "_palette", Palette)
-        if self.canvas is None:
-            self.canvas = FigureCanvasTkAgg(figure, master=self)
-            self.canvas.get_tk_widget().grid(row=1, column=0, sticky="nsew")
-            self.toolbar_frame = tk.Frame(self, bg=palette.PANEL)
-            self.toolbar_frame.grid(row=2, column=0, sticky="sew")
+        if canvas is None:
+            canvas = FigureCanvasTkAgg(figure, master=panel)
+            canvas.get_tk_widget().grid(row=1, column=0, sticky="nsew")
+            toolbar_frame = tk.Frame(panel, bg=palette.PANEL)
+            toolbar_frame.grid(row=2, column=0, sticky="sew")
         else:
-            if self.canvas.widgetlock.isowner(self.toolbar):
-                self.canvas.widgetlock.release(self.toolbar)
-            self.toolbar.destroy()
-            self.fig.set_canvas(None)
-            self.canvas.figure = figure
-            figure.set_canvas(self.canvas)
-            width = self.canvas.get_tk_widget().winfo_width()
-            height = self.canvas.get_tk_widget().winfo_height()
+            if canvas.widgetlock.isowner(toolbar):
+                canvas.widgetlock.release(toolbar)
+            toolbar.destroy()
+            old_figure.set_canvas(None)
+            canvas.figure = figure
+            figure.set_canvas(canvas)
+            width = canvas.get_tk_widget().winfo_width()
+            height = canvas.get_tk_widget().winfo_height()
             if width > 1 and height > 1:
                 figure.set_size_inches(
                     width / figure.dpi, height / figure.dpi, forward=False
                 )
-        self.fig = figure
-        self.ax_time, self.ax_fourier = figure.axes[:2]
-        self.toolbar = NavigationToolbar2Tk(self.canvas, self.toolbar_frame)
-        PlotArea._style_toolbar(self.toolbar, palette)
-        self.toolbar.update()
+        toolbar = NavigationToolbar2Tk(canvas, toolbar_frame)
+        PlotArea._style_toolbar(toolbar, palette)
+        toolbar.update()
+        canvas.draw_idle()
+        return canvas, toolbar, toolbar_frame
+
+    def _show_plot(self, result):
+        """Show a finished plot."""
+        time_figure, spectrum_figure, fourier_data, time_series_data = result
+        # Read the current choice at delivery, including changes made while loading.
+        PlotArea._set_spectrum_scale(spectrum_figure, self.spectrum_scale.get())
+        palette = getattr(self, "_palette", Palette)
+        self._layout_panels(side_by_side=len(time_figure.axes) == 3)
+        self.time_canvas, self.time_toolbar, self.time_toolbar_frame = (
+            self._attach_figure(
+                self.time_panel,
+                time_figure,
+                canvas=self.time_canvas,
+                toolbar=self.time_toolbar,
+                toolbar_frame=self.time_toolbar_frame,
+                old_figure=self.time_fig,
+                palette=palette,
+            )
+        )
+        self.spectrum_canvas, self.spectrum_toolbar, self.spectrum_toolbar_frame = (
+            self._attach_figure(
+                self.spectrum_panel,
+                spectrum_figure,
+                canvas=self.spectrum_canvas,
+                toolbar=self.spectrum_toolbar,
+                toolbar_frame=self.spectrum_toolbar_frame,
+                old_figure=self.spectrum_fig,
+                palette=palette,
+            )
+        )
+        self.time_fig = time_figure
+        self.spectrum_fig = spectrum_figure
+        self.ax_time = time_figure.axes[0]
+        self.ax_fourier = spectrum_figure.axes[0]
         self._fourier_data = fourier_data
-        self._psd_data = getattr(figure, "_psd_data", None)
-        self._power_spectrum_data = getattr(figure, "_power_spectrum_data", None)
+        self._psd_data = getattr(spectrum_figure, "_psd_data", None)
+        self._power_spectrum_data = getattr(
+            spectrum_figure, "_power_spectrum_data", None
+        )
         self._time_series_data = time_series_data
-        self.canvas.draw_idle()
         self.loading.grid_remove()
         if self._on_ready is not None:
             self._on_ready()
@@ -545,13 +646,13 @@ class PlotArea(tk.Frame):
 
     def _change_spectrum_scale(self):
         """Redraw only spectrum axes; keep processing, exports and time zoom intact."""
-        if self.fig is None:
+        if self.spectrum_fig is None:
             return
-        PlotArea._set_spectrum_scale(self.fig, self.spectrum_scale.get())
+        PlotArea._set_spectrum_scale(self.spectrum_fig, self.spectrum_scale.get())
         # Old navigation history contains limits from the previous scale.
-        self.toolbar.update()
-        self.toolbar.push_current()
-        self.canvas.draw_idle()
+        self.spectrum_toolbar.update()
+        self.spectrum_toolbar.push_current()
+        self.spectrum_canvas.draw_idle()
 
     @staticmethod
     def _set_spectrum_scale(figure, scale):
@@ -563,7 +664,7 @@ class PlotArea(tk.Frame):
                 "Spectrum scale must be 'linear', 'loglog', 'log', 'psd', "
                 "or 'power_spectrum'."
             )
-        spectrum_axes = figure.axes[1::2]
+        spectrum_axes = figure.axes
         # Shared x axes change together; capture the previous mode before the loop.
         reset_linear_x = any(axis.get_xscale() != "linear" for axis in spectrum_axes)
         target_mode = scale if scale in {"psd", "power_spectrum"} else "fft"
@@ -776,19 +877,34 @@ class PlotArea(tk.Frame):
         if component_count not in {1, 3}:
             raise ValueError("Plotting supports either one or three components.")
 
-        figure = Figure(figsize=(8, 6), dpi=100, facecolor=palette.BG)
-        figure._palette = palette
-        figure.subplots_adjust(
-            left=0.10, right=0.96, bottom=0.10, top=0.93, hspace=0.60, wspace=0.35
-        )
         if component_count == 1:
-            axes = figure.subplots(2, 1, squeeze=False)
-            time_axes = [axes[0, 0]]
-            fourier_axes = [axes[1, 0]]
+            figsize = (8, 3.0)
+            margins = {"left": 0.10, "right": 0.96, "bottom": 0.20, "top": 0.86}
         else:
-            axes = figure.subplots(3, 2, squeeze=False, sharex="col")
-            time_axes = list(axes[:, 0])
-            fourier_axes = list(axes[:, 1])
+            figsize = (4.5, 5.5)
+            margins = {
+                "left": 0.14,
+                "right": 0.96,
+                "bottom": 0.09,
+                "top": 0.93,
+                "hspace": 0.55,
+            }
+
+        time_figure = Figure(figsize=figsize, dpi=100, facecolor=palette.BG)
+        time_figure._palette = palette
+        time_figure.subplots_adjust(**margins)
+        time_axes = list(
+            time_figure.subplots(component_count, 1, squeeze=False, sharex=True)[:, 0]
+        )
+
+        spectrum_figure = Figure(figsize=figsize, dpi=100, facecolor=palette.BG)
+        spectrum_figure._palette = palette
+        spectrum_figure.subplots_adjust(**margins)
+        fourier_axes = list(
+            spectrum_figure.subplots(component_count, 1, squeeze=False, sharex=True)[
+                :, 0
+            ]
+        )
 
         colours = (palette.ACCENT2, palette.ACCENT, palette.SUCCESS)
         amplitude_label = f"Amplitude ({data_unit})" if data_unit else "Amplitude"
@@ -897,9 +1013,9 @@ class PlotArea(tk.Frame):
         # Export the full processed samples, not the reduced display envelope.
         time_series_data = pd.DataFrame(values, columns=component_data.columns)
         time_series_data.insert(0, "Time (s)", time_values, allow_duplicates=True)
-        figure._psd_data = psd_data
-        figure._power_spectrum_data = power_spectrum_data
-        return figure, fourier_data, time_series_data
+        spectrum_figure._psd_data = psd_data
+        spectrum_figure._power_spectrum_data = power_spectrum_data
+        return time_figure, spectrum_figure, fourier_data, time_series_data
 
     @staticmethod
     def _display_data(x, y, max_points=4998):

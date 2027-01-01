@@ -105,15 +105,19 @@ class SacLoadingTests(unittest.TestCase):
         sac.write(str(path), byteorder="big")
         data, mode = ControlPanel._read_file(str(path))
         self.assertEqual(mode, ColumnMode.DOUBLE)
-        figure, spectrum, time_series = PlotArea._prepare_plot(
+        time_figure, spectrum_figure, spectrum, time_series = PlotArea._prepare_plot(
             data["amplitude"],
             time_data=data["time"],
             demean=False,
             data_unit="m/s²",
         )
-        self.addCleanup(figure.clear)
-        self.assertEqual(len(figure.axes), 2)
-        np.testing.assert_allclose(figure.axes[0].lines[0].get_xdata(), data["time"])
+        self.addCleanup(time_figure.clear)
+        self.addCleanup(spectrum_figure.clear)
+        self.assertEqual(len(time_figure.axes), 1)
+        self.assertEqual(len(spectrum_figure.axes), 1)
+        np.testing.assert_allclose(
+            time_figure.axes[0].lines[0].get_xdata(), data["time"]
+        )
         np.testing.assert_allclose(time_series["Time (s)"], data["time"])
         np.testing.assert_allclose(time_series["amplitude"], data["amplitude"])
         np.testing.assert_allclose(

@@ -27,7 +27,6 @@ class MainView(tk.Frame):
         self.header = w.Header(
             self,
             title="Nepal Earthquake Analyzer (NEPQUAKE)",
-            developer="By Ashmit Rajaure",
         )
         self.header.grid(
             row=0,
@@ -56,6 +55,17 @@ class MainView(tk.Frame):
         self.plot_area = w.PlotArea(self)
         self.plot_area.grid(
             row=1, column=1, rowspan=2, sticky=(tk.N + tk.S + tk.E + tk.W)
+        )
+
+        self.developer_label = tk.Label(
+            self,
+            text="Developed by Ashmit Rajaure",
+            bg=palette.BG,
+            fg=palette.SUBTEXT,
+            font=("Consolas", 12),
+        )
+        self.developer_label.grid(
+            row=3, column=0, columnspan=2, sticky=tk.E, padx=16, pady=(6, 0)
         )
 
     def _loading_file(self):

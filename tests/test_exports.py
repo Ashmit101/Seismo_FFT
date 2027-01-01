@@ -169,7 +169,22 @@ class ProcessedExportStateTests(unittest.TestCase):
 
     def test_display_publishes_both_exports_before_ready_callback(self):
         area = self.make_area()
-        figure = Mock(axes=[Mock(), Mock()])
+        area.time_panel = Mock()
+        area.spectrum_panel = Mock()
+        area.time_canvas = None
+        area.time_fig = None
+        area.time_toolbar = None
+        area.time_toolbar_frame = None
+        area.spectrum_canvas = None
+        area.spectrum_fig = None
+        area.spectrum_toolbar = None
+        area.spectrum_toolbar_frame = None
+        area._layout_panels = Mock()
+        area._attach_figure = Mock(
+            side_effect=lambda *args, **kwargs: (Mock(), Mock(), Mock())
+        )
+        time_figure = Mock(axes=[Mock()])
+        spectrum_figure = Mock(axes=[Mock()], _psd_data=None, _power_spectrum_data=None)
         spectrum = pd.DataFrame({"Frequency (Hz)": [0.0], "X FFT Magnitude": [2.0]})
         processed = pd.DataFrame({"Time (s)": [0.0, 0.1], "X": [-2.0, 2.0]})
 
@@ -180,14 +195,12 @@ class ProcessedExportStateTests(unittest.TestCase):
             )
 
         area._on_ready.side_effect = on_ready
-        with (
-            patch("matplotlib.backends.backend_tkagg.FigureCanvasTkAgg"),
-            patch("matplotlib.backends.backend_tkagg.NavigationToolbar2Tk"),
-            patch("ground_motion_analyzer.widgets.tk.Frame"),
-            patch.object(PlotArea, "_set_spectrum_scale") as set_scale,
-        ):
-            PlotArea._show_plot(area, (figure, spectrum, processed))
-        set_scale.assert_called_once_with(figure, "log")
+        with patch.object(PlotArea, "_set_spectrum_scale") as set_scale:
+            PlotArea._show_plot(
+                area, (time_figure, spectrum_figure, spectrum, processed)
+            )
+        set_scale.assert_called_once_with(spectrum_figure, "log")
+        area._layout_panels.assert_called_once_with(side_by_side=False)
         area._on_ready.assert_called_once_with()
         exported = PlotArea.get_time_series_data(area)
         exported.iloc[0, 1] = 999.0

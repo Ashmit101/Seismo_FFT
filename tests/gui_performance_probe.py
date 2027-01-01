@@ -56,18 +56,19 @@ def main():
             original_show(result)
             completed.append(time.perf_counter())
             assert len(area._fourier_data) == 100_001
-            assert len(area.fig.axes) == (6 if len(completed) == 1 else 2)
+            assert len(area.time_fig.axes) == (3 if len(completed) == 1 else 1)
+            assert len(area.spectrum_fig.axes) == (3 if len(completed) == 1 else 1)
             if len(completed) == 1:
-                original_draw = area.canvas.draw
+                original_draw = area.time_canvas.draw
 
                 def draw():
                     draws.append(threading.get_ident())
                     assert threading.get_ident() == main_thread
                     return original_draw()
 
-                area.canvas.draw = draw
-                area.toolbar.pan()
-                assert area.canvas.widgetlock.isowner(area.toolbar)
+                area.time_canvas.draw = draw
+                area.time_toolbar.pan()
+                assert area.time_canvas.widgetlock.isowner(area.time_toolbar)
                 # Exercise figure replacement and the rebuilt navigation toolbar.
                 app.after(
                     200,
@@ -77,12 +78,12 @@ def main():
                     ),
                 )
             else:
-                area.toolbar.home()
-                assert not area.canvas.widgetlock.locked()
-                area.toolbar.pan()
-                assert area.canvas.widgetlock.isowner(area.toolbar)
-                area.toolbar.pan()
-                assert not area.canvas.widgetlock.locked()
+                area.time_toolbar.home()
+                assert not area.time_canvas.widgetlock.locked()
+                area.time_toolbar.pan()
+                assert area.time_canvas.widgetlock.isowner(area.time_toolbar)
+                area.time_toolbar.pan()
+                assert not area.time_canvas.widgetlock.locked()
                 app.after(200, app.destroy)
 
         def failed(error):

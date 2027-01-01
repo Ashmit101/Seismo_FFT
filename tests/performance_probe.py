@@ -34,7 +34,8 @@ def main():
     profile.enable()
     started = time.perf_counter()
     if hasattr(PlotArea, "_prepare_plot"):
-        figure, fourier_data, _ = PlotArea._prepare_plot(signal)
+        time_figure, spectrum_figure, fourier_data, _ = PlotArea._prepare_plot(signal)
+        figures = (time_figure, spectrum_figure)
     else:
         # Compatibility with the original synchronous implementation.
         figure = Figure(figsize=(8, 6), dpi=100)
@@ -44,12 +45,14 @@ def main():
         area._style_axis = lambda *args: PlotArea._style_axis(area, *args)
         PlotArea.plot(area, signal)
         fourier_data = area._fourier_data
+        figures = (figure,)
     prepared = time.perf_counter()
-    canvas = FigureCanvasAgg(figure)
-    canvas.draw()
+    for fig in figures:
+        FigureCanvasAgg(fig).draw()
     finished = time.perf_counter()
     profile.disable()
     profile.dump_stats(args.output)
+    all_axes = [ax for fig in figures for ax in fig.axes]
     print(
         json.dumps(
             {
@@ -59,11 +62,11 @@ def main():
                 "total_seconds": finished - started,
                 "fft_rows": len(fourier_data),
                 "max_line_points": max(
-                    len(line.get_xdata()) for ax in figure.axes for line in ax.lines
+                    len(line.get_xdata()) for ax in all_axes for line in ax.lines
                 ),
                 "max_collection_vertices": max(
                     len(path.vertices)
-                    for ax in figure.axes
+                    for ax in all_axes
                     for collection in ax.collections
                     for path in collection.get_paths()
                 ),

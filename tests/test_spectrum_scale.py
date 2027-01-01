@@ -29,21 +29,31 @@ class SpectrumScaleTests(unittest.TestCase):
             ),
         ):
             result = PlotArea._prepare_plot(values, demean=False, **kwargs)
-        self.assertEqual(len(result), 3)
-        figure, spectrum, time_series = result
+        self.assertEqual(len(result), 4)
+        time_figure, spectrum_figure, spectrum, time_series = result
 
-        def clear_figure():
+        def clear_figures():
             # Matplotlib clears shared axes one at a time; linearize them first
             # so clearing cannot temporarily propagate zero limits to log axes.
-            for axis in figure.axes:
-                axis.set_xscale("linear")
-                axis.set_yscale("linear")
-            figure.clear()
+            for fig in (time_figure, spectrum_figure):
+                for axis in fig.axes:
+                    axis.set_xscale("linear")
+                    axis.set_yscale("linear")
+                fig.clear()
 
-        self.addCleanup(clear_figure)
-        canvas = FigureCanvasAgg(figure)
-        canvas.draw()
-        return figure, canvas, spectrum, time_series
+        self.addCleanup(clear_figures)
+        time_canvas = FigureCanvasAgg(time_figure)
+        time_canvas.draw()
+        spectrum_canvas = FigureCanvasAgg(spectrum_figure)
+        spectrum_canvas.draw()
+        return (
+            time_figure,
+            spectrum_figure,
+            time_canvas,
+            spectrum_canvas,
+            spectrum,
+            time_series,
+        )
 
     def assert_positive_magnitude_limits(self, axis):
         limits = axis.get_ylim()
@@ -121,11 +131,12 @@ class SpectrumScaleTests(unittest.TestCase):
                 samples = np.column_stack(
                     [values * (index + 1) for index in range(component_count)]
                 )
-                figure, _, spectrum, time_series = self.prepare(
+                time_figure, figure, _, _, spectrum, time_series = self.prepare(
                     pd.DataFrame(samples, columns=columns), time_increment=0.125
                 )
-                self.assertEqual(len(figure.axes), 2 * component_count)
-                for axis in figure.axes:
+                self.assertEqual(len(time_figure.axes), component_count)
+                self.assertEqual(len(figure.axes), component_count)
+                for axis in (*time_figure.axes, *figure.axes):
                     self.assertEqual(axis.get_xscale(), "linear")
                     self.assertEqual(axis.get_yscale(), "linear")
                     self.assertTrue(
@@ -154,20 +165,29 @@ class SpectrumScaleTests(unittest.TestCase):
                         for index in range(component_count)
                     }
                 )
-                figure, canvas, spectrum, time_series = self.prepare(values)
+                (
+                    time_figure,
+                    figure,
+                    time_canvas,
+                    canvas,
+                    spectrum,
+                    time_series,
+                ) = self.prepare(values)
                 original_spectrum = spectrum.copy(deep=True)
                 original_time_series = time_series.copy(deep=True)
                 original_input = values.copy(deep=True)
-                time_axes, spectrum_axes = figure.axes[::2], figure.axes[1::2]
+                time_axes, spectrum_axes = time_figure.axes, figure.axes
+                all_axes = [*time_axes, *spectrum_axes]
                 for index, axis in enumerate(time_axes):
                     axis.set_xlim(0.12, 0.41)
                     axis.set_ylim(-0.4 + index, 0.6 + index)
+                time_canvas.draw()
                 canvas.draw()
                 time_limits = [(axis.get_xlim(), axis.get_ylim()) for axis in time_axes]
                 frequency_limits = [axis.get_xlim() for axis in spectrum_axes]
                 line_data = [
                     (line, line.get_xdata().copy(), line.get_ydata().copy())
-                    for axis in figure.axes
+                    for axis in all_axes
                     for line in axis.lines
                 ]
                 time_fill_visibility = [
@@ -182,7 +202,7 @@ class SpectrumScaleTests(unittest.TestCase):
 
                 # Multiple switches must reuse artists, not accumulate new plots.
                 artist_counts = [
-                    (len(axis.lines), len(axis.collections)) for axis in figure.axes
+                    (len(axis.lines), len(axis.collections)) for axis in all_axes
                 ]
                 # Covers every directed transition among the three modes.
                 for scale in ("log", "linear", "loglog", "log", "loglog", "linear"):
@@ -226,10 +246,7 @@ class SpectrumScaleTests(unittest.TestCase):
                         time_fill_visibility,
                     )
                     self.assertEqual(
-                        [
-                            (len(axis.lines), len(axis.collections))
-                            for axis in figure.axes
-                        ],
+                        [(len(axis.lines), len(axis.collections)) for axis in all_axes],
                         artist_counts,
                     )
                     for line, x, y in line_data:
@@ -251,8 +268,8 @@ class SpectrumScaleTests(unittest.TestCase):
                         for index in range(component_count)
                     }
                 )
-                figure, canvas, _, _ = self.prepare(values)
-                spectrum_axes = figure.axes[1::2]
+                _, figure, _, canvas, _, _ = self.prepare(values)
+                spectrum_axes = figure.axes
                 for starting_scale in ("linear", "log"):
                     for zoom in ((0.0, 12.5), (-1.0, 8.0), (4.0, 15.0)):
                         with self.subTest(starting_scale=starting_scale, zoom=zoom):
@@ -281,10 +298,10 @@ class SpectrumScaleTests(unittest.TestCase):
                         values = pd.DataFrame(
                             np.full((length, component_count), constant)
                         )
-                        figure, canvas, spectrum, _ = self.prepare(values)
+                        _, figure, _, canvas, spectrum, _ = self.prepare(values)
                         original_spectrum = spectrum.copy(deep=True)
                         np.testing.assert_array_equal(spectrum.iloc[1:, 1:], 0)
-                        spectrum_axes = figure.axes[1::2]
+                        spectrum_axes = figure.axes
                         frequency_limits = [axis.get_xlim() for axis in spectrum_axes]
                         for scale in ("log", "linear", "log", "linear"):
                             PlotArea._set_spectrum_scale(figure, scale)
@@ -331,8 +348,10 @@ class SpectrumScaleTests(unittest.TestCase):
                 values = pd.DataFrame(
                     np.array([[1.0, 2.0, 3.0], [-1.0, -2.0, -3.0]])[:, :component_count]
                 )
-                figure, canvas, spectrum, _ = self.prepare(values, time_increment=0.25)
-                spectrum_axes = figure.axes[1::2]
+                _, figure, _, canvas, spectrum, _ = self.prepare(
+                    values, time_increment=0.25
+                )
+                spectrum_axes = figure.axes
                 frequency_limits = [axis.get_xlim() for axis in spectrum_axes]
                 original_spectrum = spectrum.copy(deep=True)
                 # Start with the real two-sample FFT, then test display-only data
@@ -372,8 +391,8 @@ class SpectrumScaleTests(unittest.TestCase):
                 "Signal": np.tile([1.0, -1.0], 16),
             }
         )
-        figure, canvas, spectrum, _ = self.prepare(values)
-        spectrum_axes = figure.axes[1::2]
+        _, figure, _, canvas, spectrum, _ = self.prepare(values)
+        spectrum_axes = figure.axes
         frequency_limits = [axis.get_xlim() for axis in spectrum_axes]
         for scale in ("log", "linear", "log", "linear"):
             PlotArea._set_spectrum_scale(figure, scale)
@@ -381,7 +400,7 @@ class SpectrumScaleTests(unittest.TestCase):
             for index, (axis, xlim) in enumerate(zip(spectrum_axes, frequency_limits)):
                 self.assert_linear_frequencies(axis)
                 self.assertEqual(axis.get_xlim(), xlim)
-                self.assertEqual(axis.get_xlim(), figure.axes[1].get_xlim())
+                self.assertEqual(axis.get_xlim(), figure.axes[0].get_xlim())
                 self.assertLessEqual(xlim[0], 0)
                 self.assertGreaterEqual(xlim[1], spectrum.iloc[-1, 0])
                 self.assertEqual(axis.get_yscale(), scale)
@@ -401,8 +420,8 @@ class SpectrumScaleTests(unittest.TestCase):
     def test_leaving_loglog_resets_shared_frequency_zoom_to_include_dc(self):
         for component_count in (1, 3):
             values = pd.DataFrame(np.tile([[1.0], [-1.0]], (16, component_count)))
-            figure, canvas, spectrum, _ = self.prepare(values)
-            spectrum_axes = figure.axes[1::2]
+            _, figure, _, canvas, spectrum, _ = self.prepare(values)
+            spectrum_axes = figure.axes
             for target in ("linear", "log"):
                 with self.subTest(components=component_count, target=target):
                     PlotArea._set_spectrum_scale(figure, "loglog")
@@ -428,13 +447,13 @@ class SpectrumScaleTests(unittest.TestCase):
             }
             for names in (("Zero",), ("DC",), ("Signal",), tuple(signals)):
                 with self.subTest(length=length, components=names):
-                    figure, canvas, _, _ = self.prepare(
+                    _, figure, _, canvas, _, _ = self.prepare(
                         pd.DataFrame({name: signals[name] for name in names})
                     )
                     for scale in ("loglog", "log", "loglog", "linear"):
                         PlotArea._set_spectrum_scale(figure, scale)
                         canvas.draw()
-                        for name, axis in zip(names, figure.axes[1::2]):
+                        for name, axis in zip(names, figure.axes):
                             if scale == "loglog":
                                 self.assert_log_frequencies(axis)
                                 self.assertFalse(
@@ -474,8 +493,8 @@ class SpectrumScaleTests(unittest.TestCase):
                             )
 
     def test_loglog_bounds_use_global_frequencies_and_paired_visible_magnitudes(self):
-        figure, canvas, _, _ = self.prepare(pd.DataFrame(np.ones((8, 3))))
-        spectrum_axes = figure.axes[1::2]
+        _, figure, _, canvas, _, _ = self.prepare(pd.DataFrame(np.ones((8, 3))))
+        spectrum_axes = figure.axes
         # Simulate differently reduced component spectra. Even frequencies paired
         # with invalid/zero magnitudes contribute to the global shared X extent.
         displayed = (
@@ -503,7 +522,7 @@ class SpectrumScaleTests(unittest.TestCase):
             np.testing.assert_array_equal(axis.lines[0].get_ydata(), y)
 
     def test_loglog_empty_or_invalid_display_data_gets_finite_fallbacks(self):
-        figure, canvas, _, _ = self.prepare(pd.DataFrame(np.ones((2, 3))))
+        _, figure, _, canvas, _, _ = self.prepare(pd.DataFrame(np.ones((2, 3))))
         cases = (
             ([], []),
             ([0, -1, np.nan, np.inf], [7, 1, 2, 3]),
@@ -511,20 +530,20 @@ class SpectrumScaleTests(unittest.TestCase):
         )
         for x, y in cases:
             with self.subTest(frequencies=x):
-                for axis in figure.axes[1::2]:
+                for axis in figure.axes:
                     axis.lines[0].set_data(x, y)
                 PlotArea._set_spectrum_scale(figure, "loglog")
                 canvas.draw()
-                for axis in figure.axes[1::2]:
+                for axis in figure.axes:
                     self.assert_log_frequencies(axis)
                     self.assert_positive_magnitude_limits(axis)
                     self.assert_empty_annotation(axis, visible=True)
                 # A subsequent positive singleton must clear an existing notice.
-                for axis in figure.axes[1::2]:
+                for axis in figure.axes:
                     axis.lines[0].set_data([0, 2], [7, 1])
                 PlotArea._set_spectrum_scale(figure, "loglog")
                 canvas.draw()
-                for axis in figure.axes[1::2]:
+                for axis in figure.axes:
                     self.assert_log_frequencies(axis)
                     self.assertLess(axis.get_xlim()[0], 2)
                     self.assertGreater(axis.get_xlim()[1], 2)
@@ -536,11 +555,11 @@ class SpectrumScaleTests(unittest.TestCase):
     ):
         samples = np.arange(12017, dtype=float)
         values = pd.Series(np.sin(samples * 0.17) + 2.0, name="Vertical")
-        figure, canvas, spectrum, time_series = self.prepare(values)
+        _, figure, _, canvas, spectrum, time_series = self.prepare(values)
         holder = SimpleNamespace(_fourier_data=spectrum, _time_series_data=time_series)
         spectrum_before = PlotArea.get_fourier_data(holder)
         time_before = PlotArea.get_time_series_data(holder)
-        line = figure.axes[1].lines[0]
+        line = figure.axes[0].lines[0]
         self.assertLess(len(line.get_xdata()), len(spectrum))
         x_before, y_before = line.get_xdata().copy(), line.get_ydata().copy()
         with (
@@ -561,7 +580,7 @@ class SpectrumScaleTests(unittest.TestCase):
             for scale in ("log", "linear", "loglog", "log", "loglog", "linear"):
                 PlotArea._set_spectrum_scale(figure, scale)
                 canvas.draw()
-                self.assertIs(figure.axes[1].lines[0], line)
+                self.assertIs(figure.axes[0].lines[0], line)
                 np.testing.assert_array_equal(line.get_xdata(), x_before)
                 np.testing.assert_array_equal(line.get_ydata(), y_before)
                 pd.testing.assert_frame_equal(
@@ -574,7 +593,9 @@ class SpectrumScaleTests(unittest.TestCase):
     def test_callback_updates_existing_figure_toolbar_and_canvas_without_background_work(
         self,
     ):
-        figure, canvas, spectrum, time_series = self.prepare([1.0, -2.0, 3.0, -4.0])
+        _, figure, _, canvas, spectrum, time_series = self.prepare(
+            [1.0, -2.0, 3.0, -4.0]
+        )
         for scale in ("loglog", "log", "linear"):
             with (
                 self.subTest(scale=scale),
@@ -584,9 +605,9 @@ class SpectrumScaleTests(unittest.TestCase):
                 patch.object(canvas, "draw_idle", wraps=canvas.draw_idle) as draw_idle,
             ):
                 holder = SimpleNamespace(
-                    fig=figure,
-                    canvas=canvas,
-                    toolbar=Mock(),
+                    spectrum_fig=figure,
+                    spectrum_canvas=canvas,
+                    spectrum_toolbar=Mock(),
                     spectrum_scale=Mock(),
                     _set_spectrum_scale=set_scale,
                     _task=Mock(),
@@ -598,8 +619,10 @@ class SpectrumScaleTests(unittest.TestCase):
                     "Queued background task"
                 )
                 toolbar_calls = Mock()
-                toolbar_calls.attach_mock(holder.toolbar.update, "update")
-                toolbar_calls.attach_mock(holder.toolbar.push_current, "push_current")
+                toolbar_calls.attach_mock(holder.spectrum_toolbar.update, "update")
+                toolbar_calls.attach_mock(
+                    holder.spectrum_toolbar.push_current, "push_current"
+                )
                 with patch.object(
                     PlotArea,
                     "_prepare_plot",
@@ -613,37 +636,37 @@ class SpectrumScaleTests(unittest.TestCase):
                 )
                 draw_idle.assert_called_once_with()
                 self.assertEqual(holder._task.mock_calls, [])
-                self.assertIs(holder.fig, figure)
+                self.assertIs(holder.spectrum_fig, figure)
                 self.assertIs(holder._fourier_data, spectrum)
                 self.assertIs(holder._time_series_data, time_series)
                 if scale == "loglog":
-                    self.assert_log_frequencies(figure.axes[1])
+                    self.assert_log_frequencies(figure.axes[0])
                 else:
-                    self.assert_linear_frequencies(figure.axes[1])
+                    self.assert_linear_frequencies(figure.axes[0])
                 self.assertEqual(
-                    figure.axes[1].get_yscale(),
+                    figure.axes[0].get_yscale(),
                     "linear" if scale == "linear" else "log",
                 )
                 if scale != "linear":
-                    self.assert_positive_magnitude_limits(figure.axes[1])
-                    self.assert_nonpositive_magnitudes_masked(figure.axes[1])
+                    self.assert_positive_magnitude_limits(figure.axes[0])
+                    self.assert_nonpositive_magnitudes_masked(figure.axes[0])
                 else:
-                    self.assert_linear_magnitudes(figure.axes[1])
+                    self.assert_linear_magnitudes(figure.axes[0])
 
     def test_callback_without_figure_is_a_noop(self):
         with patch.object(PlotArea, "_set_spectrum_scale") as set_scale:
             holder = SimpleNamespace(
-                fig=None,
-                canvas=Mock(),
-                toolbar=Mock(),
+                spectrum_fig=None,
+                spectrum_canvas=Mock(),
+                spectrum_toolbar=Mock(),
                 spectrum_scale=Mock(),
                 _set_spectrum_scale=set_scale,
                 _task=Mock(),
             )
             PlotArea._change_spectrum_scale(holder)
             set_scale.assert_not_called()
-            self.assertEqual(holder.canvas.mock_calls, [])
-            self.assertEqual(holder.toolbar.mock_calls, [])
+            self.assertEqual(holder.spectrum_canvas.mock_calls, [])
+            self.assertEqual(holder.spectrum_toolbar.mock_calls, [])
             self.assertEqual(holder._task.mock_calls, [])
 
     def test_psd_interchanges_with_fft_scales_using_welch_without_recomputing(self):
@@ -660,13 +683,13 @@ class SpectrumScaleTests(unittest.TestCase):
                         for index in range(component_count)
                     ]
                 )
-                figure, canvas, spectrum, time_series = self.prepare(
+                _, figure, _, canvas, spectrum, time_series = self.prepare(
                     pd.DataFrame(raw, columns=names),
                     time_increment=0.01,
                     data_unit="m/s²",
                 )
                 expected_freq, expected_psd = welch(raw, fs=100.0, nperseg=256, axis=0)
-                spectrum_axes = figure.axes[1::2]
+                spectrum_axes = figure.axes
                 fft_data = [
                     (axis.lines[0].get_xdata().copy(), axis.lines[0].get_ydata().copy())
                     for axis in spectrum_axes
@@ -752,14 +775,14 @@ class SpectrumScaleTests(unittest.TestCase):
                         for index in range(component_count)
                     ]
                 )
-                figure, canvas, spectrum, time_series = self.prepare(
+                _, figure, _, canvas, spectrum, time_series = self.prepare(
                     pd.DataFrame(raw, columns=names),
                     time_increment=0.01,
                     data_unit="m/s²",
                 )
                 expected_freq = np.fft.rfftfreq(len(raw), d=0.01)
                 expected_power = np.abs((np.fft.rfft(raw, axis=0) / len(raw)) ** 2)
-                spectrum_axes = figure.axes[1::2]
+                spectrum_axes = figure.axes
                 fft_data = [
                     (axis.lines[0].get_xdata().copy(), axis.lines[0].get_ydata().copy())
                     for axis in spectrum_axes

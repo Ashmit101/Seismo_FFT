@@ -78,31 +78,35 @@ class ThemePaletteTests(unittest.TestCase):
         self.assertEqual(palette.TEXT, DarkPalette.TEXT)
 
     def test_prepare_plot_and_log_notice_use_dark_palette(self):
-        figure, _, _ = PlotArea._prepare_plot(
+        time_figure, spectrum_figure, _, _ = PlotArea._prepare_plot(
             np.zeros(16),
             time_increment=0.01,
             demean=False,
             palette=DarkPalette,
         )
-        self.addCleanup(figure.clear)
+        self.addCleanup(time_figure.clear)
+        self.addCleanup(spectrum_figure.clear)
 
-        self.assertEqual(mcolors.to_hex(figure.get_facecolor()).upper(), DarkPalette.BG)
-        for axis in figure.axes:
+        for figure in (time_figure, spectrum_figure):
             self.assertEqual(
-                mcolors.to_hex(axis.get_facecolor()).upper(), DarkPalette.PLOT_BG
+                mcolors.to_hex(figure.get_facecolor()).upper(), DarkPalette.BG
             )
-            self.assertEqual(
-                mcolors.to_hex(axis.title.get_color()).upper(), DarkPalette.TEXT
-            )
-            self.assertEqual(
-                mcolors.to_hex(axis.xaxis.label.get_color()).upper(),
-                DarkPalette.SUBTEXT,
-            )
+            for axis in figure.axes:
+                self.assertEqual(
+                    mcolors.to_hex(axis.get_facecolor()).upper(), DarkPalette.PLOT_BG
+                )
+                self.assertEqual(
+                    mcolors.to_hex(axis.title.get_color()).upper(), DarkPalette.TEXT
+                )
+                self.assertEqual(
+                    mcolors.to_hex(axis.xaxis.label.get_color()).upper(),
+                    DarkPalette.SUBTEXT,
+                )
 
-        PlotArea._set_spectrum_scale(figure, "log")
+        PlotArea._set_spectrum_scale(spectrum_figure, "log")
         notice = next(
             text
-            for text in figure.axes[1].texts
+            for text in spectrum_figure.axes[0].texts
             if text.get_gid() == "empty-log-spectrum"
         )
         self.assertEqual(

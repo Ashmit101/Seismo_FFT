@@ -83,9 +83,12 @@ class PreparePlotTests(unittest.TestCase):
                 side_effect=AssertionError("Tk toolbar"),
             ),
         ):
-            figure, spectrum, time_series = PlotArea._prepare_plot(*args, **kwargs)
-        self.addCleanup(figure.clear)
-        return figure, spectrum, time_series
+            time_figure, spectrum_figure, spectrum, time_series = (
+                PlotArea._prepare_plot(*args, **kwargs)
+            )
+        self.addCleanup(time_figure.clear)
+        self.addCleanup(spectrum_figure.clear)
+        return time_figure, spectrum_figure, spectrum, time_series
 
     def assert_time_series(self, time_series, time, values, names):
         values = np.asarray(values)
@@ -122,7 +125,7 @@ class PreparePlotTests(unittest.TestCase):
     def test_one_component_builds_detached_figure_and_full_scaled_fft(self):
         values = np.array([1.0, 3.0, -2.0, 5.0, 4.0, -1.0, 2.0, 0.0])
         series = pd.Series(values, name="Vertical")
-        figure, spectrum, time_series = self.prepare(
+        time_figure, spectrum_figure, spectrum, time_series = self.prepare(
             series,
             time_increment=0.125,
             sensitivity=0.4,
@@ -131,8 +134,10 @@ class PreparePlotTests(unittest.TestCase):
             data_unit="m/s²",
         )
 
-        self.assertEqual(len(figure.axes), 2)
-        time_axis, fft_axis = figure.axes
+        self.assertEqual(len(time_figure.axes), 1)
+        self.assertEqual(len(spectrum_figure.axes), 1)
+        time_axis = time_figure.axes[0]
+        fft_axis = spectrum_figure.axes[0]
         self.assertEqual(time_axis.get_title(), "Time History")
         self.assertEqual(fft_axis.get_title(), "Fourier Spectrum")
         self.assertEqual(time_axis.get_xlabel(), "Time (s)")
@@ -153,12 +158,16 @@ class PreparePlotTests(unittest.TestCase):
         values = np.column_stack((np.sin(time), np.cos(time) + 7, 2 * np.sin(time) - 4))
         names = ["North", "East", "Vertical"]
         frame = pd.DataFrame(values, columns=names)
-        figure, spectrum, time_series = self.prepare(frame, time_data=time, demean=True)
+        time_figure, spectrum_figure, spectrum, time_series = self.prepare(
+            frame, time_data=time, demean=True
+        )
         expected = values - values.mean(axis=0)
 
-        self.assertEqual(len(figure.axes), 6)
+        self.assertEqual(len(time_figure.axes), 3)
+        self.assertEqual(len(spectrum_figure.axes), 3)
         for index, name in enumerate(names):
-            time_axis, fft_axis = figure.axes[2 * index : 2 * index + 2]
+            time_axis = time_figure.axes[index]
+            fft_axis = spectrum_figure.axes[index]
             self.assertEqual(time_axis.get_title(), f"{name}: Time History")
             self.assertEqual(fft_axis.get_title(), f"{name}: Fourier Spectrum")
             np.testing.assert_array_equal(time_axis.lines[0].get_xdata(), time)
@@ -184,16 +193,18 @@ class PreparePlotTests(unittest.TestCase):
                     values[137 + index, index] = -100.0 - index
                     values[-3 - index, index] = 200.0 + index
                 names = [f"Component {index + 1}" for index in range(component_count)]
-                figure, spectrum, time_series = self.prepare(
+                time_figure, spectrum_figure, spectrum, time_series = self.prepare(
                     pd.DataFrame(values, columns=names),
                     time_increment=0.01,
                     demean=False,
                 )
-                self.assertEqual(len(figure.axes), 2 * component_count)
+                self.assertEqual(len(time_figure.axes), component_count)
+                self.assertEqual(len(spectrum_figure.axes), component_count)
                 self.assert_full_fft(spectrum, values, 0.01, names)
                 self.assert_time_series(time_series, samples * 0.01, values, names)
                 for index in range(component_count):
-                    time_axis, fft_axis = figure.axes[2 * index : 2 * index + 2]
+                    time_axis = time_figure.axes[index]
+                    fft_axis = spectrum_figure.axes[index]
                     for axis, full_y in (
                         (time_axis, values[:, index]),
                         (fft_axis, spectrum.iloc[:, index + 1].to_numpy()),
@@ -251,7 +262,7 @@ class PreparePlotTests(unittest.TestCase):
                 original_frame = frame.copy(deep=True)
                 explicit_time = pd.Series(time, name="Recorded time")
                 original_time = explicit_time.copy(deep=True)
-                figure, spectrum, time_series = self.prepare(
+                time_figure, _, spectrum, time_series = self.prepare(
                     frame,
                     time_data=explicit_time,
                     time_increment=0.2,  # Explicit times determine the filter rate.
@@ -275,7 +286,7 @@ class PreparePlotTests(unittest.TestCase):
                 self.assert_full_fft(spectrum, expected, dt, names)
                 for index in range(component_count):
                     np.testing.assert_allclose(
-                        figure.axes[2 * index].lines[0].get_ydata(),
+                        time_figure.axes[index].lines[0].get_ydata(),
                         expected[:, index],
                         atol=1e-12,
                     )
@@ -295,7 +306,7 @@ class PreparePlotTests(unittest.TestCase):
             index=[10, 20, 30, 40, 50],
         )
         original = series.copy(deep=True)
-        _, spectrum, time_series = self.prepare(
+        _, _, spectrum, time_series = self.prepare(
             series, time_increment=0.25, demean=False
         )
         expected = np.array([1.5, -2.0, 4.0])
@@ -315,7 +326,7 @@ class PreparePlotTests(unittest.TestCase):
         )
         time = pd.Series(["5.0", "bad", "5.5", "5.75", "6.0"])
         original_frame, original_time = frame.copy(deep=True), time.copy(deep=True)
-        _, spectrum, time_series = self.prepare(frame, time_data=time, demean=False)
+        _, _, spectrum, time_series = self.prepare(frame, time_data=time, demean=False)
         expected = np.array([[1, 2, 3], [4, 5, 6], [10, 11, 12]], dtype=float)
 
         self.assert_time_series(time_series, [5.0, 5.5, 6.0], expected, names)
@@ -329,7 +340,7 @@ class PreparePlotTests(unittest.TestCase):
         values = np.arange(27, dtype=float).reshape(9, 3) ** 2
         frame = pd.DataFrame(values, columns=names)
         original_time = time.copy()
-        _, spectrum, time_series = self.prepare(
+        _, _, spectrum, time_series = self.prepare(
             frame, time_data=time, sensitivity=2.0, demean=True
         )
         expected = values.reshape(3, 3, 3).mean(axis=1) / 2.0
@@ -353,14 +364,15 @@ class PreparePlotTests(unittest.TestCase):
         )
         frame = pd.DataFrame(values, columns=names)
 
-        figure, spectrum, time_series = self.prepare(
+        time_figure, spectrum_figure, spectrum, time_series = self.prepare(
             frame,
             time_data=pd.Series(time, name="Time (s)"),
             demean=False,
         )
 
         dt = float(np.median(steps))
-        self.assertEqual(len(figure.axes), 6)
+        self.assertEqual(len(time_figure.axes), 3)
+        self.assertEqual(len(spectrum_figure.axes), 3)
         self.assert_time_series(time_series, time, values, names)
         self.assert_full_fft(spectrum, values, dt, names)
 
@@ -376,12 +388,13 @@ class PreparePlotTests(unittest.TestCase):
             / "scientific_notation.csv"
         )
         data = read_signal_data(sample_path)
-        figure, spectrum, time_series = self.prepare(
+        time_figure, spectrum_figure, spectrum, time_series = self.prepare(
             data.iloc[:, 1:4],
             time_data=data.iloc[:, 0],
         )
 
-        self.assertEqual(len(figure.axes), 6)
+        self.assertEqual(len(time_figure.axes), 3)
+        self.assertEqual(len(spectrum_figure.axes), 3)
         self.assertEqual(len(time_series), len(data))
         self.assertEqual(len(spectrum), len(data) // 2 + 1)
 
