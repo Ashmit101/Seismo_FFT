@@ -21,13 +21,13 @@ class MainView(tk.Frame):
 
         self.grid_columnconfigure(0, weight=0)
         self.grid_columnconfigure(1, weight=1)
-        self.grid_rowconfigure(1, weight=1)
+        self.grid_rowconfigure(1, weight=0)
+        self.grid_rowconfigure(2, weight=1)
 
         self.header = w.Header(
             self,
-            title="SEISNEP",
+            title="Nepal Earthquake Analyzer (NEPQUAKE)",
             developer="By Ashmit Rajaure",
-            download_command=self.download_fourier_data,
         )
         self.header.grid(
             row=0,
@@ -39,18 +39,31 @@ class MainView(tk.Frame):
         self.control_panel = ControlPanel(
             self, bg=palette.BG, on_load_start=self._loading_file
         )
-        self.control_panel.grid(row=1, column=0, sticky=(tk.N + tk.S + tk.W))
+        self.control_panel.grid(row=1, column=0, sticky=(tk.N + tk.W + tk.E))
         self.control_panel.bind(Events.VARIABLES_UPDATED, self._plot)
 
+        self.download_panel = w.DownloadPanel(
+            self,
+            time_series_command=self.download_time_series_data,
+            fourier_command=self.download_fourier_data,
+            power_spectrum_command=self.download_power_spectrum_data,
+            psd_command=self.download_psd_data,
+        )
+        self.download_panel.grid(
+            row=2, column=0, sticky=(tk.N + tk.W + tk.E), pady=(6, 0)
+        )
+
         self.plot_area = w.PlotArea(self)
-        self.plot_area.grid(row=1, column=1, sticky=(tk.N + tk.S + tk.E + tk.W))
+        self.plot_area.grid(
+            row=1, column=1, rowspan=2, sticky=(tk.N + tk.S + tk.E + tk.W)
+        )
 
     def _loading_file(self):
-        self.header.set_download_enabled(False)
+        self.download_panel.set_enabled(False)
         self.plot_area.cancel_pending()
 
     def _plot(self, *_):
-        self.header.set_download_enabled(False)
+        self.download_panel.set_enabled(False)
         self.plot_area.cancel_pending()
         try:
             control_variables = self.control_panel.get()
@@ -83,7 +96,7 @@ class MainView(tk.Frame):
                 demean=control_variables["demean"],
                 detrend=control_variables["detrend"],
                 sensitivity=control_variables["sensitivity"],
-                on_ready=lambda: self.header.set_download_enabled(True),
+                on_ready=lambda: self.download_panel.set_enabled(True),
             )
         else:
             logger.info("No data file provided")
@@ -106,6 +119,26 @@ class MainView(tk.Frame):
             kind="Time-series",
             filename_suffix="time_series",
             dialog_title="Save time-series data",
+        )
+
+    def download_power_spectrum_data(self, *_):
+        logger.info("Exporting power spectrum data")
+        MainView._export_data(
+            self,
+            self.plot_area.get_power_spectrum_data(),
+            kind="Power spectrum",
+            filename_suffix="power_spectrum",
+            dialog_title="Save power spectrum data",
+        )
+
+    def download_psd_data(self, *_):
+        logger.info("Exporting power spectral density data")
+        MainView._export_data(
+            self,
+            self.plot_area.get_psd_data(),
+            kind="Power spectral density",
+            filename_suffix="psd",
+            dialog_title="Save power spectral density data",
         )
 
     def _export_data(self, data, *, kind, filename_suffix, dialog_title):

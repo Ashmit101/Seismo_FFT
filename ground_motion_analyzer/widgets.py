@@ -39,18 +39,61 @@ class Header(tk.Frame):
             font=("Consolas", 18, "bold"),
         ).grid(row=1, column=0, sticky=tk.E, padx=16)
 
-        self.download_button = ttk.Button(
-            self,
-            text="Download FFT Data",
-            command=download_command,
-            state=tk.DISABLED,
-            cursor="hand2",
-        )
-        self.download_button.place(relx=1.0, x=-16, y=4, anchor=tk.NE)
+        self.download_button = None
+        if download_command is not None:
+            self.download_button = ttk.Button(
+                self,
+                text="Download FFT Data",
+                command=download_command,
+                state=tk.DISABLED,
+                cursor="hand2",
+            )
+            self.download_button.place(relx=1.0, x=-16, y=4, anchor=tk.NE)
 
     def set_download_enabled(self, enabled: bool):
+        if self.download_button is not None:
+            state = tk.NORMAL if enabled else tk.DISABLED
+            self.download_button.configure(state=state)
+
+
+class DownloadPanel(tk.LabelFrame):
+    """Buttons to export processed time-series and spectral data."""
+
+    def __init__(
+        self,
+        parent,
+        *,
+        time_series_command=None,
+        fourier_command=None,
+        power_spectrum_command=None,
+        psd_command=None,
+        **kwargs,
+    ):
+        super().__init__(parent, text="Download", **kwargs)
+        self.grid_columnconfigure(0, weight=1)
+
+        buttons = (
+            ("Time series", time_series_command),
+            ("Fourier spectrum", fourier_command),
+            ("Power spectrum", power_spectrum_command),
+            ("Power spectral density", psd_command),
+        )
+        self.buttons: list[ttk.Button] = []
+        for row, (label, command) in enumerate(buttons):
+            button = ttk.Button(
+                self,
+                text=label,
+                command=command,
+                state=tk.DISABLED,
+                cursor="hand2",
+            )
+            button.grid(row=row, column=0, sticky=(tk.W + tk.E), padx=4, pady=2)
+            self.buttons.append(button)
+
+    def set_enabled(self, enabled: bool):
         state = tk.NORMAL if enabled else tk.DISABLED
-        self.download_button.configure(state=state)
+        for button in self.buttons:
+            button.configure(state=state)
 
 
 class ColumnFormatDisplay(tk.LabelFrame):

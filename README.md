@@ -1,6 +1,4 @@
-# SEISNEP
-
-**Seismic Signal Processing and Analaysis, Nepal**
+# Nepal Earthquake Analyzer (NEPQUAKE)
 
 Ground motion viewer and FFT tool.
 

@@ -10,11 +10,21 @@ from ground_motion_analyzer.widgets import PlotArea
 
 
 class ExportCommandTests(unittest.TestCase):
-    def make_view(self, *, fourier=None, time_series=None, source="motion.csv"):
+    def make_view(
+        self,
+        *,
+        fourier=None,
+        time_series=None,
+        power_spectrum=None,
+        psd=None,
+        source="motion.csv",
+    ):
         return SimpleNamespace(
             plot_area=SimpleNamespace(
                 get_fourier_data=Mock(return_value=fourier),
                 get_time_series_data=Mock(return_value=time_series),
+                get_power_spectrum_data=Mock(return_value=power_spectrum),
+                get_psd_data=Mock(return_value=psd),
             ),
             control_panel=SimpleNamespace(
                 # Loaded raw data must never be used for processed exports.
@@ -60,6 +70,42 @@ class ExportCommandTests(unittest.TestCase):
         to_csv.assert_called_once_with("/tmp/result.tsv", index=False, sep="\t")
         view.plot_area.get_time_series_data.assert_called_once_with()
 
+    def test_power_spectrum_export_writes_csv_with_source_based_name(self):
+        data = pd.DataFrame({"Frequency (Hz)": [0.0], "X Power Spectrum": [1.0]})
+        view = self.make_view(power_spectrum=data)
+        with (
+            patch(
+                "ground_motion_analyzer.views.filedialog.asksaveasfilename",
+                return_value="/tmp/power.csv",
+            ) as dialog,
+            patch.object(data, "to_csv") as to_csv,
+            patch("ground_motion_analyzer.views.messagebox.showinfo"),
+        ):
+            MainView.download_power_spectrum_data(view)
+
+        self.assertEqual(
+            dialog.call_args.kwargs["initialfile"], "motion_power_spectrum.csv"
+        )
+        to_csv.assert_called_once_with("/tmp/power.csv", index=False, sep=",")
+        view.plot_area.get_power_spectrum_data.assert_called_once_with()
+
+    def test_psd_export_writes_csv_with_source_based_name(self):
+        data = pd.DataFrame({"Frequency (Hz)": [0.0], "X PSD": [1.0]})
+        view = self.make_view(psd=data, source=Path("record.sac"))
+        with (
+            patch(
+                "ground_motion_analyzer.views.filedialog.asksaveasfilename",
+                return_value="/tmp/psd.csv",
+            ) as dialog,
+            patch.object(data, "to_csv") as to_csv,
+            patch("ground_motion_analyzer.views.messagebox.showinfo"),
+        ):
+            MainView.download_psd_data(view)
+
+        self.assertEqual(dialog.call_args.kwargs["initialfile"], "record_psd.csv")
+        to_csv.assert_called_once_with("/tmp/psd.csv", index=False, sep=",")
+        view.plot_area.get_psd_data.assert_called_once_with()
+
     def test_missing_data_warns_without_opening_dialog(self):
         view = self.make_view()
         with (
@@ -78,6 +124,10 @@ class ProcessedExportStateTests(unittest.TestCase):
     def make_area(self):
         return SimpleNamespace(
             _fourier_data=pd.DataFrame({"Frequency (Hz)": [0.0]}),
+            _psd_data=pd.DataFrame({"Frequency (Hz)": [0.0], "X PSD": [1.0]}),
+            _power_spectrum_data=pd.DataFrame(
+                {"Frequency (Hz)": [0.0], "X Power Spectrum": [1.0]}
+            ),
             _time_series_data=pd.DataFrame({"Time (s)": [0.0], "X": [1.0]}),
             _task=Mock(),
             _prepare_plot=Mock(),
@@ -89,6 +139,8 @@ class ProcessedExportStateTests(unittest.TestCase):
 
     def assert_exports_unavailable(self, area):
         self.assertIsNone(PlotArea.get_fourier_data(area))
+        self.assertIsNone(PlotArea.get_psd_data(area))
+        self.assertIsNone(PlotArea.get_power_spectrum_data(area))
         self.assertIsNone(PlotArea.get_time_series_data(area))
 
     def test_cancel_discards_cached_exports(self):

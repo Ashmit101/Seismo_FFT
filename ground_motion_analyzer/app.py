@@ -29,7 +29,7 @@ class Application(tk.Tk):
         self._bind_events()
 
     def _configure_window(self):
-        self.title("SEISNEP")
+        self.title("Nepal Earthquake Analyzer (NEPQUAKE)")
         self.geometry("1280x800")
 
         menu = MainMenu(self)

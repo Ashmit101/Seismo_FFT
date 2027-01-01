@@ -1,7 +1,7 @@
 [project]
-name = "seisnep"
+name = "nepquake"
 version = "0.2.1"
-description = "Seismic Signal Processing and Analaysis, Nepal (SEISNEP): a GUI for seismic signals and Fourier analysis."
+description = "Nepal Earthquake Analyzer (NEPQUAKE): a GUI for seismic signals and Fourier analysis."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

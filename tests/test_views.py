@@ -14,7 +14,7 @@ class MainViewTests(unittest.TestCase):
             with self.subTest(error=error):
                 calls = []
                 view = SimpleNamespace(
-                    header=SimpleNamespace(set_download_enabled=Mock()),
+                    download_panel=SimpleNamespace(set_enabled=Mock()),
                     plot_area=SimpleNamespace(
                         cancel_pending=Mock(
                             side_effect=lambda calls=calls: calls.append("cancel")
@@ -30,7 +30,7 @@ class MainViewTests(unittest.TestCase):
                 view.control_panel.get.side_effect = get
                 MainView._plot(view)
                 self.assertEqual(calls, ["cancel", "get"])
-                view.header.set_download_enabled.assert_called_once_with(False)
+                view.download_panel.set_enabled.assert_called_once_with(False)
 
 
 class SensitivityControlTests(unittest.TestCase):
