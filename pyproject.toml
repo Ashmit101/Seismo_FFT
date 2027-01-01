@@ -1,6 +1,6 @@
 [project]
 name = "nepquake"
-version = "0.2.1"
+version = "0.2.5"
 description = "Nepal Earthquake Analyzer (NEPQUAKE): a GUI for seismic signals and Fourier analysis."
 readme = "README.md"
 requires-python = ">=3.12"
